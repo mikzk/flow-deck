@@ -33,7 +33,7 @@ claude plugin install flow-deck --marketplace mikzk/flow-deck
 claude plugin disable context-flow@claude-context-flow
 ```
 
-`/flow-deck` で開き直す。`/flow-deck color` で差し色(aurora / ocean / sakura / mono)、`/flow-deck bg` で背景を切り替える。
+herdr の中では、一覧の名前を押すとそのターミナルへ飛ぶ。`/flow-deck` で開き直す。`/flow-deck color` で差し色(aurora / ocean / sakura / mono)、`/flow-deck bg` で背景を切り替える。
 
 ### Codex と使う(単体の画面)
 
@@ -51,7 +51,7 @@ flow-deck           # この端末にそのまま出す
 
 Codex の入力欄に `!flow-deck` と打っても右に開く(herdr だけ。会話の名前から自分のペインを探すので、同じ名前の会話が 2 つ開いていると開けない)。
 
-自動の分割は herdr・tmux・Windows Terminal に対応。`1`〜`9` かクリックで見る会話を切り替え、`↑↓` で流れをさかのぼり、`q` で終わる。
+自動の分割は herdr・tmux・Windows Terminal に対応。`1`〜`9` かクリックで見る会話を切り替え、`Enter` か同じ行をもう一度押すとそのターミナルへ飛び(herdr だけ)、`↑↓` で流れをさかのぼり、`q` で終わる。
 
 | 引数 | |
 | --- | --- |
@@ -68,7 +68,7 @@ Codex の入力欄に `!flow-deck` と打っても右に開く(herdr だけ。�
 - **要約は利用枠を使う。** ターンの始まりと終わりに、ターミナルごとに 1 回。開いている会話の流れは、終わったターンごとに 1〜2 回。Claude の会話は Haiku、Codex の会話は軽いモデル(gpt-6-luna)に頼み、別の会社へは渡さない。
 - **要約の控えは `~/.flow-deck` に置く。** 何枚開いても同じ会話を 2 度は頼まない。14 日使わない控えは消す。
 - **全体が白黒に見える時は `NO_COLOR` を疑う。** AI の道具から端末や herdr を起こすと付くことがあり、Codex の発言の帯や Claude Code のペインの色が消える。
-- **Codex の「許可待ち」は見分けられない。** 記録に残らないので「動作中」と出る。
+- **Codex の「許可待ち」は、herdr の中でだけ見分ける。** 記録に残らないので、herdr の見立てを使う。herdr の外では「作業中」と出る。
 - **単体の画面では、Claude Code のコンテキストは量だけ。** 記録にウィンドウの大きさが無いので % は出ない。
 - 記録の形はどちらも公開された仕様ではない。更新で読めなくなることがある。
 

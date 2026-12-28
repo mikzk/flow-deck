@@ -10,6 +10,8 @@ import { Painter, lineOf } from './ansi'
 import { refreshBriefs } from './brief'
 import { Collector, publicOf } from './collect'
 import type { Session } from './collect'
+import { AGENTS_MS, HERDR, codexPaneOf, isInHerdr, jumpTo, readAgents } from './herdr'
+import type { Agent } from './herdr'
 import { sweep } from './keep'
 import { SCREENS_MS, cachedScreens, readScreens } from './screens'
 import { Summarizer, askerOf, plain } from './summarize'
@@ -25,7 +27,7 @@ const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様�
   --no-ai          仕事の一覧・あなたの番・流れの見出しの要約を頼まない(頼むと利用枠を使う)
   --color <名前>   差し色: ${Object.keys(ACCENTS).join(' / ')}
 
-  画面の中では  1-9 切り替え  ↑↓・ホイール 流れをさかのぼる  q 終了`
+  画面の中では  1-9 切り替え  Enter そのターミナルへ飛ぶ(herdr だけ)  ↑↓・ホイール 流れをさかのぼる  q 終了`
 
 type Options = { focus: string; isAi: boolean; color: string; isJson: boolean; exclude: string; rest: string[] }
 export const parseArgs = (args: readonly string[]): Options => {
@@ -60,27 +62,9 @@ export const pickFocus = (
   list.findLast(one => /^(計画|plan)/i.test(one.name)) ??
   list[0]
 
-type Pane = { pane_id?: string; agent?: string; terminal_title_stripped?: string }
-/**
- * Codex の会話が出ているペイン。Codex の中で打った命令は共有の裏方で動き、自分のペインを知らないので、
- * 端末の題(「会話の名前 | フォルダ」。長い名前は … や ... で切れる)から探す。1 つに決まらなければ undefined。
- */
-export const codexPaneOf = (panes: readonly Pane[], name: string): string | undefined => {
-  if (name === '') return undefined
-  const hits = panes.filter(pane => {
-    if (pane.agent !== 'codex') return false
-    const title = (pane.terminal_title_stripped ?? '').replace(/ \| [^|]*$/, '')
-    const cut = /^(.{4,}?)(?:\.{3}|…)$/.exec(title)?.[1]
-
-    return title === name || (cut !== undefined && name.startsWith(cut))
-  })
-
-  return hits.length === 1 ? hits[0]?.pane_id : undefined
-}
-
 /** 分割する herdr のペイン。`session` は、herdr の外から頼む時に要る名前。 */
 const herdrPane = (): { id: string; session: string[] } | undefined => {
-  if (process.env.HERDR_ENV === '1' && process.env.HERDR_PANE_ID) return { id: process.env.HERDR_PANE_ID, session: [] }
+  if (isInHerdr() && process.env.HERDR_PANE_ID) return { id: process.env.HERDR_PANE_ID, session: [] }
   const name = new Collector().codexNames().get(process.env.CODEX_THREAD_ID ?? '') ?? ''
   if (name === '') return undefined
   const ask = (args: string[]): Record<string, unknown> => {
@@ -94,7 +78,7 @@ const herdrPane = (): { id: string; session: string[] } | undefined => {
   for (const one of sessions) {
     if (one.running !== true || one.name === undefined) continue
     const session = ['--session', one.name]
-    const found = ask([...session, 'pane', 'list']).result as { panes?: Pane[] } | undefined
+    const found = ask([...session, 'pane', 'list']).result as { panes?: Agent[] } | undefined
     const id = codexPaneOf(found?.panes ?? [], name)
     if (id !== undefined) return { id, session }
   }
@@ -102,7 +86,6 @@ const herdrPane = (): { id: string; session: string[] } | undefined => {
   return undefined
 }
 
-const HERDR = process.env.HERDR_BIN_PATH || 'herdr'
 const ENTRY = fileURLToPath(new URL('./flow-deck.mjs', import.meta.url))
 
 /** 右側を分割して、そこで画面を動かす。 */
@@ -187,7 +170,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     const base: Screen = {
       meter: null, steps: [], live: null, agents: [],
       terminals: list, scroll, selected: openId, hasKeys: true, problem,
-      hint: '1-9 切替  ↑↓ 流れ  q 終了',
+      hint: `1-9 切替  ${one?.paneId === undefined ? '' : 'Enter 飛ぶ  '}↑↓ 流れ  q 終了`,
     }
     if (one === undefined || one.file === '') return { ...base, title: one?.name }
     const feed = collector.feedOf(one.app, one.file, true)
@@ -241,6 +224,10 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     screen = screenOf()
     draw()
   }
+  const jump = (): void => {
+    const pane = list.find(one => one.id === openId)?.paneId
+    if (pane !== undefined) jumpTo(pane)
+  }
   const move = (by: number): void => {
     scroll = Math.min(maxScroll, Math.max(0, Math.min(scroll, maxScroll) + by))
     draw()
@@ -268,10 +255,12 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
         else if (button === '65') move(-3)
         else if (button === '0' && edge === 'M') {
           const press = rows[Number(y) - 1]?.press
-          if (press?.kind === 'terminal') show(press.id)
+          // 開いている行をもう一度押したら、そのターミナルへ飛ぶ。
+          if (press?.kind === 'terminal') press.id === openId ? jump() : show(press.id)
         } else if (arrow !== undefined) move(arrow === 'A' ? 1 : -1)
         else if (page !== undefined) move(page === '5' ? 10 : -10)
         else if (key === 'q' || key === '\u0003') return quit()
+        else if (key === '\r') jump()
         else if (key !== undefined && /[1-9]/.test(key)) show(list[Number(key) - 1]?.id)
       }
     })
@@ -290,6 +279,13 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     }
     lookScreens()
     timers.push(setInterval(lookScreens, SCREENS_MS))
+    const lookAgents = (): void => {
+      void readAgents().then(agents => {
+        collector.agents = agents
+      })
+    }
+    lookAgents()
+    if (isInHerdr()) timers.push(setInterval(lookAgents, AGENTS_MS))
     if (o.isAi) {
       sweep()
       let isAsking = false
@@ -350,13 +346,15 @@ export const main = async (args: readonly string[]): Promise<number> => {
   if (command === 'snapshot') {
     const now = Date.now()
     const collector = new Collector()
-    collector.screens = await cachedScreens(now)
+    ;[collector.screens, collector.agents] = await Promise.all([cachedScreens(now), readAgents()])
     const list = collector.list(now, o.exclude).map(publicOf)
     if (o.isJson) console.log(JSON.stringify(list))
     else for (const one of list) console.log(`${one.name}\t${one.app}\t${one.state}\t${one.note}`)
 
     return 0
   }
+  // Claude Code のペインが、一覧の行を押された時に呼ぶ。
+  if (command === 'jump') return jumpTo(o.rest[1] ?? '') ? 0 : 1
   if (command === 'watch') return watch(o, args.filter(arg => arg !== 'watch'))
   console.error(`分からない指示です: ${path.basename(command)}\n\n${HELP}`)
 

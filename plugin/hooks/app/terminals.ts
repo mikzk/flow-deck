@@ -45,3 +45,8 @@ export async function refreshBriefs($: EngineInterface): Promise<void> {
     isAsking = false
   }
 }
+
+/** そのターミナルを表に出す(herdr だけ)。 */
+export async function openTerminal($: EngineInterface, paneId: string): Promise<void> {
+  await $.process.run(['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'jump', paneId], { timeoutMs: 10_000 })
+}

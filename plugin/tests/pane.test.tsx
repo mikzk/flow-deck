@@ -65,7 +65,7 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
 
     return {
       value: {
-        exitCode: 0, stdout: JSON.stringify([TERMINAL, { ...TERMINAL, id: 'me', app: 'claude', name: '計画', state: 'idle', note: '終わりました。' }]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+        exitCode: 0, stdout: JSON.stringify([{ ...TERMINAL, paneId: 'w1:p4' }, { ...TERMINAL, id: 'me', app: 'claude', name: '計画', state: 'idle', note: '終わりました。' }]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
       },
     }
   })
@@ -80,6 +80,10 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
   expect((await ui.find({ type: 'Text', text: /^\u00a0計画/ }))?.props.bold).toBe(true)
   expect(shown).toContain('監査')
   expect(shown).not.toContain('npm')
+  // 一覧の行を押すと、そのターミナルへ飛ぶ。場所の分からない行と自分は押せない。
+  expect(await ui.find({ type: 'Button', key: 'terminal:me' })).toBeUndefined()
+  await ui.press({ key: 'terminal:x' })
+  expect(asked.at(-1)?.slice(2)).toEqual(['jump', 'w1:p4'])
   await ui.unmount()
 })
 

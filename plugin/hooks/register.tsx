@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { dropAgent, noteAgentCall, refreshMeter } from './app/gauges'
 import { jump, rememberRow } from './app/rows'
 import { openBehind, runCommand, startSession } from './app/session'
+import { openTerminal } from './app/terminals'
 import { clearFlow, completeTurn, noteToolCall, startTurn } from './app/turn'
 import type { Target } from './domain/flow'
 import { actionOf, toolName } from './domain/text'
@@ -14,6 +15,9 @@ function makeActions($: EngineInterface) {
   return {
     jump: (target: Target) => {
       void jump($, target).catch(() => undefined)
+    },
+    open: (paneId: string) => {
+      void openTerminal($, paneId).catch(() => undefined)
     },
   }
 }
