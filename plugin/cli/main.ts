@@ -46,6 +46,49 @@ export const pickFocus = (list: readonly Session[], asked: string): Session | un
     ? (list.findLast(one => one.name === asked || one.id === asked) ?? list.findLast(one => one.name.includes(asked)))
     : (list.findLast(one => /^(計画|plan)/i.test(one.name)) ?? list[0])
 
+type Pane = { pane_id?: string; agent?: string; terminal_title_stripped?: string }
+/**
+ * Codex の会話が出ているペイン。Codex の中で打った命令は共有の裏方で動き、自分のペインを知らないので、
+ * 端末の題(「会話の名前 | フォルダ」。長い名前は … や ... で切れる)から探す。1 つに決まらなければ undefined。
+ */
+export const codexPaneOf = (panes: readonly Pane[], name: string): string | undefined => {
+  if (name === '') return undefined
+  const hits = panes.filter(pane => {
+    if (pane.agent !== 'codex') return false
+    const title = (pane.terminal_title_stripped ?? '').replace(/ \| [^|]*$/, '')
+    const cut = /^(.{4,}?)(?:\.{3}|…)$/.exec(title)?.[1]
+
+    return title === name || (cut !== undefined && name.startsWith(cut))
+  })
+
+  return hits.length === 1 ? hits[0]?.pane_id : undefined
+}
+
+/** 分割する herdr のペイン。`session` は、herdr の外から頼む時に要る名前。 */
+const herdrPane = (): { id: string; session: string[] } | undefined => {
+  if (process.env.HERDR_ENV === '1' && process.env.HERDR_PANE_ID) return { id: process.env.HERDR_PANE_ID, session: [] }
+  const name = new Collector().codexNames().get(process.env.CODEX_THREAD_ID ?? '') ?? ''
+  if (name === '') return undefined
+  const ask = (args: string[]): Record<string, unknown> => {
+    try {
+      return JSON.parse(spawnSync(HERDR, args, { encoding: 'utf8', windowsHide: true }).stdout)
+    } catch {
+      return {}
+    }
+  }
+  const sessions = (ask(['session', 'list', '--json']).sessions ?? []) as { name?: string; running?: boolean }[]
+  for (const one of sessions) {
+    if (one.running !== true || one.name === undefined) continue
+    const session = ['--session', one.name]
+    const found = ask([...session, 'pane', 'list']).result as { panes?: Pane[] } | undefined
+    const id = codexPaneOf(found?.panes ?? [], name)
+    if (id !== undefined) return { id, session }
+  }
+
+  return undefined
+}
+
+const HERDR = process.env.HERDR_BIN_PATH || 'herdr'
 const ENTRY = fileURLToPath(new URL('./flow-deck.mjs', import.meta.url))
 
 /** 右側を分割して、そこで画面を動かす。 */
@@ -59,20 +102,23 @@ const openSide = (given: readonly string[]): number => {
 
     return 1
   }
-  if (process.env.HERDR_ENV === '1') {
-    const herdr = process.env.HERDR_BIN_PATH || 'herdr'
+  const pane = herdrPane()
+  if (pane !== undefined) {
     const made = spawnSync(
-      herdr,
-      ['pane', 'split', '--pane', process.env.HERDR_PANE_ID ?? '', '--direction', 'right', '--ratio', '0.66', '--no-focus', '--cwd', process.cwd()],
+      HERDR,
+      [...pane.session, 'pane', 'split', '--pane', pane.id, '--direction', 'right', '--ratio', '0.66', '--no-focus', '--cwd', process.cwd()],
       quiet,
     )
     const id = /"pane_id"\s*:\s*"([^"]+)"/.exec(made.stdout ?? '')?.[1]
     if (made.status !== 0 || id === undefined) return fail('herdr の画面を分割できませんでした')
     // 新しいペインのシェルが読む 1 行なので、空白を含む場所は引用符で囲む。
     const words = [ENTRY.replace(/\\/g, '/'), ...args].map(word => (/^[\w./:-]+$/.test(word) ? word : `"${word.replace(/["`$]/g, '')}"`))
-    const ran = spawnSync(herdr, ['pane', 'run', id, `node ${words.join(' ')}`], quiet)
+    const ran = spawnSync(HERDR, [...pane.session, 'pane', 'run', id, `node ${words.join(' ')}`], quiet)
 
-    return ran.status === 0 ? 0 : fail('分割した画面で flow-deck を動かせませんでした')
+    if (ran.status !== 0) return fail('分割した画面で flow-deck を動かせませんでした')
+    console.log('右側に flow-deck を開きました。')
+
+    return 0
   }
   if (process.env.TMUX) {
     const ran = spawnSync('tmux', ['split-window', '-h', '-d', '-l', '34%', process.execPath, ENTRY, ...args], quiet)
@@ -92,11 +138,10 @@ const openSide = (given: readonly string[]): number => {
   return fail('この端末は自動で分割できません')
 }
 
-const watch = (o: Options): Promise<number> => {
+const watch = (o: Options, args: readonly string[]): Promise<number> => {
   if (!process.stdout.isTTY || !process.stdin.isTTY) {
-    console.error('flow-deck の画面は端末の中で開いてください。一覧だけなら flow-deck snapshot。')
-
-    return Promise.resolve(1)
+    // Codex や Claude Code の入力欄から動かすと端末が無いので、隣に開く。
+    return Promise.resolve(openSide(args))
   }
   const collector = new Collector()
   const painter = new Painter()
@@ -271,7 +316,7 @@ export const main = async (args: readonly string[]): Promise<number> => {
 
     return 0
   }
-  if (command === 'watch') return watch(o)
+  if (command === 'watch') return watch(o, args.filter(arg => arg !== 'watch'))
   console.error(`分からない指示です: ${path.basename(command)}\n\n${HELP}`)
 
   return 1

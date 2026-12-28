@@ -245,7 +245,7 @@ export class Collector {
     return isMain
   }
 
-  private codexNames(): Map<string, string> {
+  codexNames(): Map<string, string> {
     const names = new Map<string, string>()
     let text = ''
     try {
