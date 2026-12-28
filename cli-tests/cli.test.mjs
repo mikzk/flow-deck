@@ -11,7 +11,7 @@ import './setup.mjs'
 
 const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
 const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
-const { parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
+const { codexPaneOf, parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
 const { Summarizer } = await import('../plugin/cli/summarize.ts')
 const { lineOf, Painter } = await import('../plugin/cli/ansi.ts')
 
@@ -233,6 +233,16 @@ test('大きな記録:一覧は後ろだけ、開いた会話は全部読む', t
 
 // ── 画面と要約 ──
 
+test('Codex のペイン:題の名前で探し、切れた名前も当てる。1 つに決まらなければ選ばない', () => {
+  const pane = (id, title, agent = 'codex') => ({ pane_id: id, agent, terminal_title_stripped: title })
+  const panes = [pane('1', '計画 | app'), pane('2', '計画', 'claude'), pane('3', 'とても長い会話の... | app'), pane('4', '監査 | a'), pane('5', '監査 | b')]
+  assert.equal(codexPaneOf(panes, '計画'), '1')
+  assert.equal(codexPaneOf(panes, 'とても長い会話の名前'), '3')
+  assert.equal(codexPaneOf(panes, '監査'), undefined)
+  assert.equal(codexPaneOf(panes, '計画2'), undefined)
+  assert.equal(codexPaneOf(panes, ''), undefined)
+})
+
 test('引数と、はじめに開くターミナル', () => {
   assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, exclude: '', rest: ['side'] })
   const list = [{ id: '1', name: 'コード' }, { id: '2', name: '計画' }, { id: '3', name: '監査2' }]
@@ -283,9 +293,10 @@ test('要約:頼むのは直近 5 つまで。失敗したら 1 分は頼まず�
 test('入口:知らない指示は 1、一覧は JSON、端末でなければ画面を開かない', () => {
   const entry = fileURLToPath(new URL('../plugin/cli/flow-deck.mjs', import.meta.url))
   const none = path.join(os.tmpdir(), 'flow-deck-none')
-  const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: none, CODEX_HOME: none } })
+  const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: none, CODEX_HOME: none, HERDR_ENV: '', CODEX_THREAD_ID: '', TMUX: '', WT_SESSION: '' } })
   assert.deepEqual([run('snapshot', '--json').stdout.trim(), run('snapshot', '--json').status], ['[]', 0])
   assert.equal(run('なにか').status, 1)
   assert.equal(run('watch').status, 1)
+  assert.match(run().stderr, /自動で分割できません/)
   assert.match(run('--help').stdout, /flow-deck side/)
 })
