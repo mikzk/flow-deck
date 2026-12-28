@@ -9,6 +9,7 @@ import type { Row, Screen } from '../hooks/domain/view'
 import { Painter, lineOf } from './ansi'
 import { Collector, publicOf } from './collect'
 import type { Session } from './collect'
+import { SCREENS_MS, cachedScreens, readScreens } from './screens'
 import { Summarizer, askerOf, plain } from './summarize'
 
 const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様子を 1 枚で見る
@@ -272,6 +273,13 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
       draw()
     })
     refresh()
+    const lookScreens = (): void => {
+      void readScreens().then(screens => {
+        collector.screens = screens
+      })
+    }
+    lookScreens()
+    timers.push(setInterval(lookScreens, SCREENS_MS))
     timers.push(setInterval(refresh, 1000))
     // 動いているものがある間だけ、波と印を 1 秒に 12 回動かす。
     timers.push(
@@ -310,7 +318,9 @@ export const main = async (args: readonly string[]): Promise<number> => {
   if (command === 'side') return openSide(args.filter((_, i) => i !== args.indexOf('side')))
   if (command === 'snapshot') {
     const now = Date.now()
-    const list = new Collector().list(now, o.exclude).map(publicOf)
+    const collector = new Collector()
+    collector.screens = await cachedScreens(now)
+    const list = collector.list(now, o.exclude).map(publicOf)
     if (o.isJson) console.log(JSON.stringify(list))
     else for (const one of list) console.log(`${one.name}\t${one.app}\t${one.state}\t${one.note}`)
 

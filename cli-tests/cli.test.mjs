@@ -12,6 +12,7 @@ import './setup.mjs'
 const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
 const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
 const { codexPaneOf, parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
+const { closedOf, isScreen, secondsOf } = await import('../plugin/cli/screens.ts')
 const { Summarizer } = await import('../plugin/cli/summarize.ts')
 const { lineOf, Painter } = await import('../plugin/cli/ansi.ts')
 
@@ -190,6 +191,44 @@ test('集める:Codex は開いている会話だけ。見張り役と exec と�
     ['監査', 'working', '調べて'],
     ['Codex', 'idle', 'はい。'],
   ])
+})
+
+test('閉じた Codex:画面の数を超えた分だけ、合う画面が無く動きの無いものから外す。動作中は外さない', () => {
+  const thread = (id, openedAt, activeAt, isIdle = true) => ({ id, openedAt, activeAt, isIdle })
+  const M = 60_000
+  // a は閉じたばかり(最後まで動いていた)、b は開いたまま長く空き。起動の時刻が合う b を残す。
+  const a = thread('a', 10 * M, 90 * M)
+  const b = thread('b', 50 * M + 1000, 51 * M)
+  const c = thread('c', 20 * M, 30 * M)
+  assert.deepEqual([...closedOf([a, b], [50 * M])], ['a'])
+  assert.deepEqual([...closedOf([a, b], [50 * M, 1])], [])
+  assert.deepEqual([...closedOf([a, b], [50 * M, 1, 2])], [])
+  assert.deepEqual([...closedOf([a, b, c], [50 * M, 1])], ['c'])
+  assert.deepEqual([...closedOf([thread('d', 0, 0, false)], [])], [])
+  assert.deepEqual([...closedOf([a, b], [])].sort(), ['a', 'b'])
+})
+
+test('Codex の画面か:裏方と 1 回きりの実行は数えず、依頼文に紛れた言葉では外さない', () => {
+  assert.equal(isScreen('"C:\\a b\\codex.exe"'), true)
+  assert.equal(isScreen('codex resume --last'), true)
+  assert.equal(isScreen('codex "please exec this"'), true)
+  assert.equal(isScreen('"C:\\x\\codex.exe" -c a=true app-server --listen unix://'), false)
+  assert.equal(isScreen('codex exec --ephemeral -'), false)
+  assert.deepEqual([secondsOf('01:05'), secondsOf('02:00:01'), secondsOf('1-00:00:10')], [65, 7201, 86410])
+})
+
+test('集める:画面の数が分かれば閉じた会話を外し、分からない間は全部出す', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const now = Date.now()
+  const done = [...codexTurn(0, 'x'), event(1, { type: 'task_complete', last_agent_message: 'はい。' })]
+  const [old, open] = [uuid7(now - 9000, '1'), uuid7(now - 5000, '2')]
+  home.codex(old, {}, done)
+  home.codex(open, {}, codexTurn(0, 'y'))
+  const all = new Collector(home.at)
+  assert.deepEqual(all.list(now).map(one => one.id), [old, open])
+  all.screens = [now - 5500]
+  assert.deepEqual(all.list(now).map(one => one.id), [open])
 })
 
 test('集める:どちらも入っていない PC では空の一覧', () => {
