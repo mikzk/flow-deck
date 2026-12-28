@@ -1,9 +1,9 @@
 // 画面 1 枚の組み立て。Claude Code のペインと単体の画面は、ここが返す行を塗るだけ。
-//   上  モデルとコンテキスト量、ほかのターミナル、目的、決まったこと・残っていること
+//   上  名前・コンテキスト量・使用制限(1 行)、ほかのターミナル、目的、決まったこと・残っていること
 //   中  流れ(ここだけスクロールする)
 //   下  いま
 import type { Live, Meter, Step, Sub, Terminal } from '../../types'
-import { DANGER, WARN, gradientAt, runsOf } from './color'
+import { DANGER, WARN, gradientAt } from './color'
 import type { Run } from './color'
 import { flowLines, footLines, windowOf } from './flow'
 import type { Line, Target } from './flow'
@@ -26,7 +26,7 @@ export type Screen = {
   open: readonly string[]
   terminals: readonly Terminal[]
   scroll: number
-  /** 計器の上に出す名前(単体の画面で開いているターミナル)。 */
+  /** いちばん上に出す名前(単体の画面で開いているターミナル)。 */
   title?: string
   selected?: string
   hasKeys?: boolean
@@ -64,47 +64,46 @@ export const fit = (row: Row, columns: number): Row => {
   return { ...row, runs: clipRuns(row.runs, Math.max(0, columns - side - lead)) }
 }
 
-const meterRows = (meter: Meter | null, title: string | undefined, columns: number): Row[] => {
-  const model = modelName(meter?.model ?? '').name || '…'
-  const percent = meter?.percent === undefined ? undefined : Math.min(100, Math.max(0, meter.percent))
+const toneOf = (used: number, warn: number, danger: number): string | undefined =>
+  used >= danger ? DANGER : used > warn ? WARN : undefined
+
+const windowName = (minutes: number): string =>
+  minutes % 10_080 === 0
+    ? minutes === 10_080 ? '週' : `${minutes / 10_080}週`
+    : minutes % 1440 === 0 ? `${minutes / 1440}日` : `${Math.round(minutes / 60)}時間`
+
+/** 「Codex 週 13% 使用」。いちばん新しい記録だけを見る。もう戻った枠は、古い数字なので出さない。 */
+export const limitOf = (list: readonly Terminal[], now: number): Run | undefined => {
+  const latest = list.flatMap(one => one.limits ?? []).sort((a, b) => b.at - a.at)[0]
+  const windows = (latest?.windows ?? []).filter(one => one.resetsAt > now).sort((a, b) => a.minutes - b.minutes)
+  if (windows.length === 0) return undefined
+  const color = toneOf(Math.max(...windows.map(one => one.used)), 80, 95)
+
+  return {
+    text: `Codex ${windows.map(one => `${windowName(one.minutes)} ${Math.round(one.used)}%`).join(' · ')} 使用`,
+    color,
+    isDim: color === undefined,
+  }
+}
+
+/** いちばん上の 1 行: 名前・モデル・コンテキスト量と、Codex の使用制限。 */
+const headerRow = (s: Screen, now: number): Row => {
+  const model = modelName(s.meter?.model ?? '').name || '…'
+  const percent = s.meter?.percent
+  const color = percent === undefined ? undefined : toneOf(percent, 70, 90)
   const amount =
-    meter?.tokens === undefined
-      ? ''
-      : meter.window > 0
-        ? `${formatTokens(meter.tokens)} / ${formatTokens(meter.window)}`
-        : `${formatTokens(meter.tokens)} トークン`
-  const tone =
-    percent === undefined || percent <= 70 ? undefined : percent >= 90 ? DANGER : WARN
-  const rows: Row[] = [
-    {
-      runs: [
-        { text: title ?? model, isBold: true },
-        { text: `  ${title === undefined ? '' : `${model}  `}${amount}`, isDim: true },
-      ],
-      right: percent === undefined ? undefined : { text: `${Math.round(percent)}%`, isBold: true, color: tone },
-    },
-  ]
-  if (percent === undefined) {
-    rows.push({ runs: [{ text: '─'.repeat(columns), isDim: true }] })
+    percent !== undefined
+      ? `文脈 ${Math.round(Math.min(100, Math.max(0, percent)))}%`
+      : s.meter?.tokens === undefined ? '' : `文脈 ${formatTokens(s.meter.tokens)}`
 
-    return rows
-  }
-  const filled = Math.round((percent / 100) * columns)
-  rows.push({
+  return {
     runs: [
-      ...runsOf('━'.repeat(filled), i => ({
-        color: tone ?? gradientAt(Math.round((i / Math.max(1, columns - 1)) * 16) / 16),
-      })),
-      { text: '─'.repeat(columns - filled), isDim: true },
+      { text: s.title ?? model, isBold: true },
+      { text: `  ${s.title === undefined ? '' : `${model}  `}`, isDim: true },
+      { text: amount, color, isDim: color === undefined },
     ],
-  })
-  if (tone !== undefined) {
-    rows.push({
-      runs: [{ text: percent >= 90 ? 'まもなく満杯です。引き継ぎか圧縮を' : '区切りのよい所で圧縮を', color: tone }],
-    })
+    right: limitOf(s.terminals, now),
   }
-
-  return rows
 }
 
 const rowOf = (line: Line): Row => {
@@ -131,7 +130,7 @@ export const composeScreen = (
 ): { rows: Row[]; maxScroll: number } => {
   const isTall = rows >= 34
   const text = columns - 3
-  const head: Row[] = [BLANK, ...meterRows(s.meter, s.title, columns), BLANK]
+  const head: Row[] = [headerRow(s, now), BLANK]
 
   // ほかのターミナル。計画の席から見るのが目的なので、目的や流れより上に置く。
   if (s.terminals.length > 0 || s.problem !== undefined) {
@@ -153,7 +152,7 @@ export const composeScreen = (
     for (const line of wrapCells(s.goal, columns, isTall ? 2 : 1)) head.push({ runs: [{ text: line, isBold: true }] })
     head.push(BLANK)
   }
-  const decided = s.decided.slice(0, isTall ? 3 : 1)
+  const decided = s.decided.slice(0, isTall ? 2 : 1)
   const open = s.open.slice(0, isTall ? 2 : 1)
   if (decided.length > 0) {
     head.push(label('決まったこと'))
@@ -174,8 +173,9 @@ export const composeScreen = (
   const foot = footLines(s.live, s.agents, text, now, isTall ? 2 : 1).map(rowOf)
   // 単体の画面では、操作の案内を画面の底に置く。
   const hint: Row[] = s.hint === undefined ? [] : [BLANK, { runs: [{ text: s.hint, isDim: true }] }]
-  const all = flowLines(s.steps, isRunning, text, now)
-  const cut = windowOf(all.length, Math.max(3, rows - head.length - foot.length - hint.length), s.scroll)
+  const room = Math.max(3, rows - head.length - foot.length - hint.length)
+  const all = flowLines(s.steps, isRunning, text, now, room)
+  const cut = windowOf(all.length, room, s.scroll)
   const middle = all.slice(cut.start, cut.end).map(rowOf)
   if (cut.hasAbove) middle.unshift({ runs: [{ text: `↑ 上に ${cut.start} 行`, isDim: true }] })
   if (cut.hasBelow) middle.push({ runs: [{ text: `↓ 下に ${all.length - cut.end} 行`, isDim: true }] })

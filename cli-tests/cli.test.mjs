@@ -100,12 +100,13 @@ test('Codex:依頼・命令・返事・コンテキスト量を読み、task_com
   assert.deepEqual(ran.live.actions, ['Shell git status'])
   const done = read('codex', [
     ...lines,
-    event(3, { type: 'token_count', info: { last_token_usage: { total_tokens: 250 }, model_context_window: 1000 } }),
+    event(3, { type: 'token_count', info: { last_token_usage: { total_tokens: 250 }, model_context_window: 1000 }, rate_limits: { primary: { used_percent: 13, window_minutes: 10080, resets_at: 100 }, secondary: null } }),
     event(4, { type: 'task_complete', last_agent_message: '変わりなしです。' }),
   ])
   assert.equal(done.live, null)
   assert.equal(done.model, 'gpt-test')
   assert.deepEqual([done.tokens, done.window], [250, 1000])
+  assert.deepEqual(done.limits.windows, [{ minutes: 10080, used: 13, resetsAt: 100_000 }])
   assert.deepEqual(done.steps.map(s => [s.prompt, s.answer]), [['調べて', '変わりなしです。']])
 })
 

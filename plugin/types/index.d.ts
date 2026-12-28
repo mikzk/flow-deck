@@ -50,6 +50,16 @@ export type Sub = {
   action?: string
 }
 
+/** 使用制限の枠 1 つ(Codex の記録から)。 */
+export type Limit = {
+  /** 枠の長さ(分)。1 週間なら 10080。 */
+  minutes: number
+  /** 使った割合(%)。 */
+  used: number
+  /** 枠が戻る時刻。 */
+  resetsAt: number
+}
+
 /** ほかのターミナル 1 つ。Claude Code と Codex で同じ形にそろえる。 */
 export type Terminal = {
   id: string
@@ -68,6 +78,8 @@ export type Terminal = {
   done?: number
   total?: number
   waiting?: number
+  /** Codex の使用制限。同じアカウントで共通なので、いちばん新しい記録(at)を使う。 */
+  limits?: { at: number; windows: Limit[] }
 }
 
 declare module 'claude-code' {

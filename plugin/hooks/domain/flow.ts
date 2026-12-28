@@ -61,7 +61,8 @@ const wrapMemo = new Map<string, string[]>()
 /**
  * 流れ: 本筋と寄り道。
  * 縦線が本筋で、節(●)が話の段階。手直しや脱線は、線から右へ出る枝(○)にする。
- * いまの節だけ、ターンの見出しまで開く。説明文が出るのは最新のターンだけ。
+ * いまの節はターンの見出しまで開く。`room` 行に余りがあれば、新しい節から順に手前の節も開く。
+ * 説明文が出るのは最新のターンだけ。
  * `text` はレールの右の文章の幅、`now` はコマの時刻。
  */
 export const flowLines = (
@@ -69,6 +70,28 @@ export const flowLines = (
   isRunning: boolean,
   text: number,
   now: number,
+  room = 0,
+): Line[] => {
+  const chapters = chaptersOf(list)
+  let openFrom = chapters.length - 1
+  let used = linesOf(list, isRunning, text, now, openFrom).length
+  while (openFrom > 0) {
+    const before = chapters[openFrom - 1]!
+    used += before.last - before.first + 1
+    if (used > room) break
+    openFrom--
+  }
+
+  return linesOf(list, isRunning, text, now, openFrom)
+}
+
+/** `openFrom` 番目から後ろの節を開いた、流れの行。 */
+const linesOf = (
+  list: readonly Step[],
+  isRunning: boolean,
+  text: number,
+  now: number,
+  openFrom: number,
 ): Line[] => {
   const chapters = chaptersOf(list)
   const all: Line[] = []
@@ -108,10 +131,11 @@ export const flowLines = (
         target: isCurrent ? undefined : jump,
       })
     }
-    if (!isCurrent) return
+    if (c < openFrom) return
 
-    // いまの節の中: ターンの見出しを 1 行ずつ。
-    const inside = chapter.isSide ? '\u00a0\u00a0│' : '│'
+    // 開いた節の中: ターンの見出しを 1 行ずつ。
+    // 途中の枝では、本筋の線を左に通したままにする。
+    const inside = chapter.isSide ? `${isCurrent ? '\u00a0' : '│'}\u00a0│` : '│'
     for (let i = chapter.first; i <= chapter.last; i++) {
       const step = list[i]
       if (step === undefined) continue
@@ -151,7 +175,7 @@ export const flowLines = (
         gutter,
         runs: [
           { text: '· ', isDim: true },
-          { text: head.shown, isBold: isLatest && !isRunning },
+          { text: head.shown, isBold: isLatest && !isRunning, isDim: !isCurrent },
           ...(head.hasCursor ? [{ text: '▍', color: gradientAt(0.35) }] : []),
         ],
         right: number,
@@ -177,7 +201,7 @@ export const flowLines = (
       }
     }
     // 走っている間は、「いま」の行へ線をつなぐ。
-    if (isRunning) all.push({ rail: chapter.isSide ? '\u00a0\u00a0│' : '│', gutter, runs: [] })
+    if (isRunning && isCurrent) all.push({ rail: chapter.isSide ? '\u00a0\u00a0│' : '│', gutter, runs: [] })
   })
 
   return all

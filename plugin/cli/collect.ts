@@ -327,6 +327,7 @@ export class Collector {
         since: log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
         note: noteOf(log, isIdle),
         percent: log.tokens !== undefined && log.window > 0 ? (log.tokens / log.window) * 100 : undefined,
+        limits: log.limits,
         file,
         startedAt: bornAt(id),
       })
@@ -341,5 +342,6 @@ export class Collector {
 export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
+  ...(one.limits === undefined ? {} : { limits: one.limits }),
   ...(one.job === undefined ? {} : { job: one.job, done: one.done, total: one.total, waiting: one.waiting }),
 })
