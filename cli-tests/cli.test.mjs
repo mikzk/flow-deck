@@ -202,7 +202,7 @@ test('集める:Codex は開いている会話だけ。見張り役と exec と�
   ])
 })
 
-test('閉じた Codex:画面の数を超えた分だけ、合う画面が無く動きの無いものから外す。動作中は外さない', () => {
+test('閉じた Codex:画面の数を超えた分だけ、合う画面が無く動きの無いものから外す。画面のある動作中は外さない', () => {
   const thread = (id, openedAt, activeAt, isIdle = true) => ({ id, openedAt, activeAt, isIdle })
   const M = 60_000
   // a は閉じたばかり(最後まで動いていた)、b は開いたまま長く空き。起動の時刻が合う b を残す。
@@ -213,7 +213,14 @@ test('閉じた Codex:画面の数を超えた分だけ、合う画面が無く�
   assert.deepEqual([...closedOf([a, b], [50 * M, 1])], [])
   assert.deepEqual([...closedOf([a, b], [50 * M, 1, 2])], [])
   assert.deepEqual([...closedOf([a, b, c], [50 * M, 1])], ['c'])
-  assert.deepEqual([...closedOf([thread('d', 0, 0, false)], [])], [])
+  // 動いている途中のまま画面ごと閉じられたもの。書き込みが 1 分止まるまでは、まだ動いているとみなす。
+  const killed = thread('d', 20 * M, 40 * M, false)
+  assert.deepEqual([...closedOf([killed], [], 41 * M - 1)], [])
+  assert.deepEqual([...closedOf([killed], [], 41 * M)], ['d'])
+  // 画面のある空きより先に外す。画面のある途中のものと、herdr に出ているものは外さない。
+  assert.deepEqual([...closedOf([b, killed], [50 * M], 90 * M)], ['d'])
+  assert.deepEqual([...closedOf([thread('e', 50 * M, 51 * M, false), killed, b], [50 * M], 90 * M)], ['d', 'b'])
+  assert.deepEqual([...closedOf([{ ...killed, isSeen: true }, { ...c, isSeen: true }], [], 90 * M)], [])
   assert.deepEqual([...closedOf([a, b], [])].sort(), ['a', 'b'])
 })
 

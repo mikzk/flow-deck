@@ -350,7 +350,7 @@ export class Collector {
       const isBlocked = !isIdle && agent?.agent_status === 'blocked'
       try {
         const openedAt = fs.statSync(path.join(this.at.codex, 'thread-writer-locks', `${id}.lock`)).mtimeMs
-        threads.push({ id, isIdle, openedAt, activeAt: log.at })
+        threads.push({ id, isIdle, openedAt, activeAt: log.at, isSeen: agent !== undefined })
       } catch {
         continue // 見ている間に閉じた。
       }
@@ -368,7 +368,7 @@ export class Collector {
         startedAt: bornAt(id),
       })
     }
-    const closed = this.screens === undefined ? new Set<string>() : closedOf(threads, this.screens)
+    const closed = this.screens === undefined ? new Set<string>() : closedOf(threads, this.screens, now)
 
     return out.filter(one => !closed.has(one.id))
   }
