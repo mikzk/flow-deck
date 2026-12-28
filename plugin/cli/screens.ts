@@ -76,24 +76,35 @@ export const cachedScreens = async (now = Date.now()): Promise<number[] | undefi
   return screens
 }
 
-type Thread = { id: string; isIdle: boolean; openedAt: number; activeAt: number }
+type Thread = {
+  id: string
+  isIdle: boolean
+  openedAt: number
+  activeAt: number
+  /** herdr の画面に、その会話が出ている。 */
+  isSeen?: boolean
+}
 /** 画面を開いてから会話ができるまでの、いちばん長い間。 */
 const OPENING_MS = 60_000
+/** 動いている途中のまま、これだけ何も書かれなければ、画面ごと閉じられたのかもしれないとみなす。画面を数え直す間より長くする。 */
+const QUIET_MS = 60_000
 
 /**
- * 画面の数を超えている分の会話(閉じたもの)の id。動いている会話は外さない。
- * 起動の時刻が合う画面が無いものを先に、その中では長く動きの無いものから外す。
+ * 画面の数を超えている分の会話(閉じたもの)の id。
+ * 途中で画面ごと閉じられた会話は、記録では動いている途中のままになる。起動の時刻が合う画面が無く、書き込みも止まっていれば外す。
+ * 外す順は、合う画面が無い空き → 合う画面が無い途中のもの → 残りの空き。同じ組の中では、長く動きの無いものから。
  */
-export const closedOf = (threads: readonly Thread[], screens: readonly number[]): Set<string> => {
+export const closedOf = (threads: readonly Thread[], screens: readonly number[], now = Date.now()): Set<string> => {
   const extra = threads.length - screens.length
   if (extra <= 0) return new Set()
   const hasScreen = (one: Thread): boolean =>
     screens.some(at => one.openedAt >= at - 2000 && one.openedAt - at < OPENING_MS)
+  const rankOf = (one: Thread): number => (hasScreen(one) ? 2 : one.isIdle ? 0 : 1)
 
   return new Set(
     threads
-      .filter(one => one.isIdle)
-      .sort((a, b) => Number(hasScreen(a)) - Number(hasScreen(b)) || a.activeAt - b.activeAt)
+      .filter(one => one.isSeen !== true && (one.isIdle || (!hasScreen(one) && now - one.activeAt >= QUIET_MS)))
+      .sort((a, b) => rankOf(a) - rankOf(b) || a.activeAt - b.activeAt)
       .slice(0, extra)
       .map(one => one.id),
   )
