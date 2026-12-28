@@ -300,6 +300,11 @@ test('引数と、はじめに開くターミナル', () => {
   assert.equal(pickFocus(list, '1').id, '1')
   assert.equal(pickFocus(list.slice(0, 1), '').id, '1')
   assert.equal(pickFocus([], ''), undefined)
+  // 番号で開いた会話が無くなったら、同じ道具・同じ名前の新しい会話へ。それも無ければ計画へ。
+  const now = [{ id: '7', app: 'codex', name: 'コード' }, { id: '8', app: 'codex', name: '計画' }, { id: '9', app: 'claude', name: 'コード' }]
+  assert.equal(pickFocus(now, '5', { app: 'codex', name: 'コード' }).id, '7')
+  assert.equal(pickFocus(now, '5', { app: 'codex', name: '監査' }).id, '8')
+  assert.equal(pickFocus(now, '5').id, '8')
 })
 
 test('端末への書き出し:右端をそろえ、変わった行だけ書く', () => {
