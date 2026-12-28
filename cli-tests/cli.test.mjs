@@ -113,12 +113,6 @@ test('Codex:依頼・命令・返事・コンテキスト量を読み、task_com
 test('Codex:走っている途中の追い書きは同じ依頼。中断でも終わる。命令の包みを外す', () => {
   const log = read('codex', [...codexTurn(0, '調べて'), item(1, 'UserMessage', { content: [{ text: 'やっぱり直して' }] })])
   assert.equal(log.live.prompt, '調べて / やっぱり直して')
-  // 動いている途中に報告が届いても、人が打った文だけを控え、ターンが終わっても残す。
-  const mixed = read('codex', [...codexTurn(0, 'みんな何してる?'), item(5, 'UserMessage', { content: [{ text: '監査 #12 4f511ff3 照合OK' }] })])
-  assert.deepEqual(mixed.live.own, { text: 'みんな何してる?', at: T0 })
-  feed(mixed, JSON.stringify(event(6, { type: 'task_complete', last_agent_message: 'はい。' })))
-  assert.equal(mixed.steps[0].own.text, 'みんな何してる?')
-  assert.equal(read('codex', codexTurn(0, 'planより 確認して')).live.own, undefined)
   feed(log, JSON.stringify(event(2, { type: 'turn_aborted' })))
   assert.equal(log.live, null)
   assert.equal(commandOf(['bash', '-lc', 'ls -la']), 'ls -la')

@@ -6,7 +6,6 @@ export type Run = {
   color?: string
   isBold?: boolean
   isDim?: boolean
-  background?: string
 }
 
 type Rgb = readonly [number, number, number]
@@ -66,9 +65,6 @@ const rgbAt = (t: number): Rgb => {
 }
 /** グラデーションの `t`(0〜1)の色。 */
 export const gradientAt = (t: number): string => hexOf(rgbAt(t))
-
-/** 自分の発言の帯(白地に黒)。 */
-export const BAND = { background: '#e9ebf1', color: '#14161b' } as const
 
 export const WARN = '#f5b454'
 export const DANGER = '#f47174'

@@ -7,9 +7,6 @@ export type Meter = {
   percent?: number
 }
 
-/** 人が端末で打った文と、その時刻。 */
-export type Own = { text: string; at: number }
-
 /** 終わった 1 ターン。`summary` が付くまでは `prompt` をそのまま見せる。 */
 export type Step = {
   id: string
@@ -31,8 +28,6 @@ export type Step = {
   /** 要約が付いた時刻。ここから文字が打ち出される。 */
   doneAt?: number
   at: number
-  /** このターンで人が最後に打った文(届いた文だけなら無い)。 */
-  own?: Own
 }
 
 /** 走っている最中のターン。 */
@@ -44,7 +39,6 @@ export type Live = {
   actions: string[]
   tools: string[]
   startedAt: number
-  own?: Own
 }
 
 /** 走っているサブエージェント。 */

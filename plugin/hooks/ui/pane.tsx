@@ -62,7 +62,7 @@ export function renderPane(
   )
   flags.maxScroll = made.maxScroll
   const paint = (run: Run) => (
-    <Text bold={run.isBold} color={run.color} backgroundColor={run.background} dimColor={run.isDim} wrap="truncate-end">
+    <Text bold={run.isBold} color={run.color} dimColor={run.isDim} wrap="truncate-end">
       {run.text.replace(/ /g, '\u00a0')}
     </Text>
   )

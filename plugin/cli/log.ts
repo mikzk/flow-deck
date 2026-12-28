@@ -2,7 +2,7 @@
 // Claude Code と Codex で記録の形が違うので、読み手を 2 つ持ち、出す形は同じにする。
 // どちらの記録も公開された仕様ではない。読めない行は飛ばし、知らない種類は無視する。
 import type { Limit, Live, Step } from '../types'
-import { actionOf, anchorOf, clip, headline, oneLine, ownPart, toolName } from '../hooks/domain/text'
+import { actionOf, anchorOf, clip, headline, oneLine, toolName } from '../hooks/domain/text'
 
 export type App = 'claude' | 'codex'
 
@@ -49,12 +49,6 @@ const begin = (log: Log, id: string, prompt: string, at: number): void => {
   log.answer = ''
 }
 
-/** 人が打った文なら、いまのターンに控える。 */
-const noteOwn = (log: Log, text: string, at: number): void => {
-  const typed = ownPart(text).slice(0, MAX_TEXT)
-  if (typed !== '' && log.live !== null) log.live.own = { text: typed, at }
-}
-
 const act = (log: Log, action: string, tool: string, at: number): void => {
   if (log.live === null) begin(log, `joined-${at}`, log.lastPrompt, at)
   const live = log.live!
@@ -78,7 +72,6 @@ export const settle = (log: Log, at: number): void => {
       answer: log.answer.slice(0, MAX_TEXT),
       tools: live.tools,
       at,
-      ...(live.own === undefined ? {} : { own: live.own }),
     },
   ].slice(-MAX_STEPS)
 }
@@ -120,7 +113,6 @@ const feedClaude = (log: Log, d: Json, at: number): void => {
     if (prompt === '') return
     settle(log, at)
     begin(log, str(d.uuid) || `t-${at}`, prompt, at)
-    noteOwn(log, prompt, at)
   } else if (d.type === 'assistant' && isJson(d.message)) {
     const model = str(d.message.model)
     // エラーなどで本体が足した行は、モデルの返事ではない。
@@ -204,7 +196,6 @@ const feedCodex = (log: Log, d: Json, at: number): void => {
       // 走っている途中の追い書きは、同じ依頼の続き。
       live.prompt = [live.prompt, log.lastPrompt].filter(one => one !== '').join(' / ').slice(0, MAX_TEXT)
       live.anchor ||= anchorOf(live.prompt)
-      noteOwn(log, textOf(item), at)
     } else if (p.type === 'item_completed' && item.type === 'AgentMessage') {
       if (textOf(item).trim() !== '') log.answer = textOf(item)
     } else if (p.type === 'item_completed' && item.type === 'CommandExecution' && log.live !== null) {
