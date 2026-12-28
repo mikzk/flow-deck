@@ -125,7 +125,7 @@ test('ほかの mod のペインが開いた後に、自分のペインを 1 回
   expect(opened).toEqual(['flow-deck'])
 })
 
-test('会話の中:自分が打った発言だけ白い帯。伝言は本体の描き方のまま', async ($, on) => {
+test('会話の中:自分が打った発言も伝言も、本体の描き方のまま', async ($, on) => {
   on('ui.render', { component: 'UserMessage' }, (engine, e) => {
     const { Text } = engine.ui.resolve(e)
 
@@ -136,8 +136,7 @@ test('会話の中:自分が打った発言だけ白い帯。伝言は本体の�
     props: { text: '直してください', origin: { kind }, isExpanded: false },
   }) as const
   const own = await $.ui.mount(row('composer'))
-  expect((await own.find({ type: 'Text' }))?.text).toBe('直してください')
-  expect((await own.find({ type: 'Box' }))?.props.backgroundColor).toBe('#e9ebf1')
+  expect((await own.find({ type: 'Text' }))?.text).toBe('本体の描き方')
   await own.unmount()
   const peer = await $.ui.mount(row('peer'))
   expect((await peer.find({ type: 'Text' }))?.text).toBe('本体の描き方')

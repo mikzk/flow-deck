@@ -1,7 +1,7 @@
 // ペイン。組み立ては domain/view が行い、ここは返ってきた行を塗るだけ。
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import { BAND, backgroundOf, breathe, glide, tinted } from '../domain/color'
+import { backgroundOf, breathe, glide, tinted } from '../domain/color'
 import type { Run } from '../domain/color'
 import type { Target } from '../domain/flow'
 import { cells, elapsed } from '../domain/text'
@@ -35,21 +35,6 @@ export function renderSpinner($: EngineInterface, e: SpinnerInput, startedAt: nu
       <Text>{' '.repeat(cells(words) < 28 ? 2 : 1)}</Text>
       {glide(SPINNER_LINE, now).map(paint)}
       <Text dimColor>{`  ${elapsed(Math.max(0, now - startedAt))}`}</Text>
-    </Box>
-  )
-}
-
-type MessageInput = Extract<RenderInput, { component: 'UserMessage' }>
-
-/** 会話の中の自分の発言を、白い帯で描く。 */
-export function renderOwnMessage($: EngineInterface, e: MessageInput): JSX.Element {
-  const { Box, Text } = $.ui.resolve(e)
-
-  return (
-    <Box backgroundColor={BAND.background} paddingX={1} marginTop={1} width="100%">
-      <Text bold color={BAND.color}>
-        {e.props.text}
-      </Text>
     </Box>
   )
 }
