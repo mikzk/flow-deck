@@ -143,3 +143,38 @@ test('会話の中:自分が打った発言だけ白い帯。伝言は本体の�
   expect((await peer.find({ type: 'Text' }))?.text).toBe('本体の描き方')
   await peer.unmount()
 })
+
+test('動作中の行:ペインが見えている間だけ同じ光で描き、それ以外は本体に任せる', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  let isShown = true
+  on('command.register', () => ({ value: { command: 'flow-deck' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [{ id: 'flow-deck', isShown, isPlaced: isShown }] as never }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'me' }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', { component: 'Spinner' }, (engine, e) => {
+    const { Text } = engine.ui.resolve(e)
+
+    return <Text>本体の描き方</Text>
+  })
+  const SPINNER = {
+    plugin: 'flow-deck', component: 'Spinner', requestId: 'spinner', surface: 'terminal',
+    props: { word: 'Sauteing', message: null, suffix: '…', mode: 'thinking' },
+  } as const
+  const shown = async () => {
+    const ui = await $.ui.mount(SPINNER)
+    const text = (await ui.findAll({ type: 'Text' })).map(one => one.text).join('')
+    await ui.unmount()
+
+    return text
+  }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(700)
+  expect(await shown()).toBe('本体の描き方')
+  await $.turn.start({ turnId: 't1', text: '直して' })
+  expect(await shown()).toMatch(/^● Sauteing…  ─{24}  [\d:]+$/) // 経過は本物の時計なので、形だけを見る。
+  isShown = false
+  await clock.advance(700)
+  expect(await shown()).toBe('本体の描き方')
+})

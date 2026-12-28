@@ -8,7 +8,7 @@ import { clearFlow, completeTurn, noteToolCall, startTurn } from './app/turn'
 import type { Target } from './domain/flow'
 import { actionOf, toolName } from './domain/text'
 import { PANE, ensureHydrated, flags, frame, getBeat, setScroll } from './store'
-import { renderOwnMessage, renderPane } from './ui/pane'
+import { renderOwnMessage, renderPane, renderSpinner } from './ui/pane'
 
 function makeActions($: EngineInterface) {
   return {
@@ -76,6 +76,16 @@ export const register: Register = on => {
     if (e.surface === 'terminal' && (kind === 'composer' || kind === 'bridge')) return renderOwnMessage($, e)
 
     return next(e)
+  })
+
+  // 動作中の行も、右のペインと同じ見え方にする。コマが進むのはペインが表に出ている間だけなので、
+  // 隠れている時は本体の描き方に任せる(止まって見えないように)。
+  on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    await ensureHydrated($)
+    const live = frame().live
+    if (e.surface !== 'terminal' || flags.isShown !== true || live === null) return next(e)
+
+    return renderSpinner($, e, live.startedAt, await getBeat($))
   })
 
   // ペインの上のホイール・スクロールキーは、流れの窓だけを動かす。
