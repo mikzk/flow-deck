@@ -19,7 +19,7 @@ const decided = atom({ plugin: 'flow-deck', key: 'decided' } as const, [])
 const open = atom({ plugin: 'flow-deck', key: 'open' } as const, [])
 const rows = atom({ plugin: 'flow-deck', key: 'rows' } as const, {})
 const agents = atom({ plugin: 'flow-deck', key: 'agents' } as const, [], { shape: 'agents-1' })
-const terminals = atom({ plugin: 'flow-deck', key: 'terminals' } as const, [], { shape: 'terminals-1' })
+const terminals = atom({ plugin: 'flow-deck', key: 'terminals' } as const, [], { shape: 'terminals-2' })
 
 type $ = EngineInterface
 

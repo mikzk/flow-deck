@@ -62,6 +62,12 @@ export type Terminal = {
   /** いましていること。手が空いている時は、最後の返事の頭。 */
   note: string
   percent?: number
+  /** いましている仕事(手が空いていれば最後に終えた仕事)の名前。要約がまだなら無い。 */
+  job?: string
+  /** 頼まれた仕事のうち、終わった数・全部の数・まだ始めていない数。 */
+  done?: number
+  total?: number
+  waiting?: number
 }
 
 declare module 'claude-code' {

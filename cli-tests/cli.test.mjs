@@ -4,15 +4,21 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import './setup.mjs'
+
+// 本物の控え(~/.flow-deck)に触らない。
+process.env.FLOW_DECK_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-deck-keep-'))
+after(() => fs.rmSync(process.env.FLOW_DECK_HOME, { recursive: true, force: true }))
 
 const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
 const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
 const { codexPaneOf, parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
 const { closedOf, isScreen, secondsOf } = await import('../plugin/cli/screens.ts')
+const { briefKey, briefOf, briefPrompt, parseBrief, refreshBriefs } = await import('../plugin/cli/brief.ts')
+const { claim, load, save } = await import('../plugin/cli/keep.ts')
 const { Summarizer } = await import('../plugin/cli/summarize.ts')
 const { lineOf, Painter } = await import('../plugin/cli/ansi.ts')
 
@@ -284,6 +290,7 @@ test('Codex のペイン:題の名前で探し、切れた名前も当てる。1
 
 test('引数と、はじめに開くターミナル', () => {
   assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, exclude: '', rest: ['side'] })
+  assert.equal(parseArgs(['--no-ai']).isAi, false)
   const list = [{ id: '1', name: 'コード' }, { id: '2', name: '計画' }, { id: '3', name: '監査2' }]
   assert.equal(pickFocus(list, '').id, '2')
   assert.equal(pickFocus(list, '監査').id, '3')
@@ -311,22 +318,82 @@ test('要約:頼むのは直近 5 つまで。失敗したら 1 分は頼まず�
     asked++
 
     return system.includes('GOAL:') ? 'GOAL: 目的\nTITLE: 見出し\nSTEP: 説明\nDECIDED: 決定\nOPEN: なし' : '1-7 | 本筋 | 章'
-  })
+  }, 'x1')
   const steps = Array.from({ length: 7 }, (_, i) => step(String(i)))
   for (let i = 0; i < 10; i++) await ai.work(steps)
   assert.equal(asked, 5 + 1)
   assert.deepEqual([ai.goal, ai.decided, ai.open], ['目的', ['決定'], []])
   assert.deepEqual(ai.apply(steps, '名前').map(one => one.chapter), Array(7).fill('章'))
 
+  // 開き直しても、控えがあるので頼まない。
+  const again = new Summarizer(async () => assert.fail('頼んではいけない'), 'x1')
+  await again.work(steps)
+  assert.deepEqual([again.goal, again.apply(steps, '名前')[6].title], ['目的', '見出し'])
+
   let failed = 0
   const bad = new Summarizer(async () => {
     failed++
     throw new Error('x')
-  })
+  }, 'x2')
   await bad.work(steps, T0)
   await bad.work(steps, T0 + 1000)
   assert.equal(failed, 1)
   assert.deepEqual(bad.apply(steps.slice(0, 1), '名前').map(one => [one.title, one.summary, one.chapter]), [['依頼 0', '返事です。続き', '名前']])
+})
+
+const ANSWER = 'NOW: 見本の作成\nJOB: 済 | 計画の確認\nJOB: 中 | 見本の作成\nJOB: 待 | 屋号の調査\nJOB: 何か | 読めない行'
+
+test('仕事の一覧:済・中・待を読み、多くて 8 件。NOW が無い返事は使わない', () => {
+  assert.deepEqual(parseBrief(ANSWER), {
+    now: '見本の作成',
+    jobs: [{ state: 'done', name: '計画の確認' }, { state: 'doing', name: '見本の作成' }, { state: 'waiting', name: '屋号の調査' }],
+  })
+  const many = n => parseBrief(`NOW: x\n${'JOB: 済 | a\n'.repeat(n)}`).jobs.length
+  assert.deepEqual([many(8), many(9)], [8, 8])
+  assert.equal(parseBrief('分かりません'), undefined)
+})
+
+test('仕事の一覧:変わった時だけ頼み、続けては頼まず、失敗しても前の一覧を残す', async () => {
+  const id = ID(77)
+  const log = read('claude', [user(0, '依頼'), says(1, [{ type: 'text', text: '返事' }])])
+  let asked = 0
+  const target = (ask, isIdle = false) => [{ id, isIdle, tail: log, whole: () => log, ask }]
+  const good = async (system, prompt) => {
+    asked++
+    assert.match(prompt, /いま動いている依頼:\n依頼/)
+
+    return ANSWER
+  }
+  // 2 枚の画面が同時に頼んでも 1 回。
+  await Promise.all([refreshBriefs(target(good)), refreshBriefs(target(good))])
+  assert.equal(asked, 1)
+  assert.equal(briefOf(id).now, '見本の作成')
+  // 同じ状態のままなら、時間がたっても頼まない。
+  await refreshBriefs(target(good), Date.now() + 3_600_000)
+  assert.equal(asked, 1)
+  // 終わったら変わるが、30 秒は間を置く。
+  const bad = async () => {
+    asked++
+    throw new Error('x')
+  }
+  assert.notEqual(briefKey(log, true), briefKey(log, false))
+  await refreshBriefs(target(bad, true))
+  assert.equal(asked, 1)
+  await refreshBriefs(target(bad, true), Date.now() + 31_000)
+  assert.equal(asked, 2)
+  assert.equal(briefOf(id).jobs.length, 3)
+  assert.match(briefPrompt(log, true, briefOf(id)), /済 \| 計画の確認[\s\S]*手が空いている/)
+})
+
+test('控え:頼んでいる印は 1 つだけ取れ、落ちて残った印は 4 分で外れる', () => {
+  const release = claim('t')
+  assert.ok(release)
+  assert.equal(claim('t'), undefined)
+  const late = claim('t', Date.now() + 5 * 60_000)
+  assert.ok(late)
+  late()
+  save('t', { a: 1 })
+  assert.deepEqual([load('t'), load('無い')], [{ a: 1 }, undefined])
 })
 
 test('入口:知らない指示は 1、一覧は JSON、端末でなければ画面を開かない', () => {

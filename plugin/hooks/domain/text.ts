@@ -129,6 +129,16 @@ export const headline = (text: string): string => {
   return /^.*?。/.exec(line)?.[0] ?? line
 }
 
+/**
+ * ターミナルの短い名前。最初の依頼文がそのまま名前になった会話は、担当の言葉だけを取る
+ * (「あなたはコード2担当。…」→「コード2」)。
+ */
+export const shortName = (name: string): string => {
+  if (cells(name) <= 14) return name
+
+  return /(?:計画|コード|監査|plan|code|audit) ?[0-9０-９]*/i.exec(name)?.[0].trim() ?? name
+}
+
 /** 「何分前」。1 分たっていなければ「たった今」。 */
 export const ago = (ms: number): string => {
   const minutes = Math.floor(ms / 60_000)
