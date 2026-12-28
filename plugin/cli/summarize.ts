@@ -1,4 +1,4 @@
-// `--ai` を付けた時だけ使う要約。指示文はペインと同じもの。
+// 要約の頼み方と、開いている会話の流れの要約(指示文はペインと同じもの)。
 // 開いている会話と同じ会社の CLI に頼む(Codex の会話を Claude へ、のように渡し先を増やさない)。
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -10,11 +10,13 @@ import {
   SEGMENT_SYSTEM, SYSTEM, applySegments, parseSegments, parseSummary, segmentPrompt, summaryPrompt,
 } from '../hooks/domain/summary'
 import { clip, gist, headline } from '../hooks/domain/text'
+import { claim, load, save } from './keep'
 import type { App } from './log'
 
 /** 開いた時に、さかのぼって要約するターンの数。それより前は依頼文のまま出す。 */
 const BACKFILL = 5
 const TIMEOUT_MS = 90_000
+const CODEX_MODEL = 'gpt-6-luna'
 
 export type Ask = (system: string, prompt: string) => Promise<string>
 
@@ -42,11 +44,15 @@ export const askerOf = (app: App): Ask => async (system, prompt) => {
       )
     }
     const file = path.join(cwd, 'answer.txt')
-    await run(
-      'codex',
-      ['exec', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--disable', 'hooks', '-s', 'read-only', '-o', file, '-'],
-      `${system}\n\n道具は使わず、文だけで答えてください。\n\n${prompt}`, cwd,
-    )
+    const ask = (model: string[]): Promise<string> =>
+      run(
+        'codex',
+        ['exec', ...model, '-c', 'model_reasoning_effort="low"', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+          '--disable', 'hooks', '-s', 'read-only', '-o', file, '-'],
+        `${system}\n\n道具は使わず、文だけで答えてください。\n\n${prompt}`, cwd,
+      )
+    // 軽いモデルに頼む。名前が無くなっていたら、既定のモデルで頼む。
+    await ask(['-m', CODEX_MODEL]).catch(() => ask([]))
 
     return fs.readFileSync(file, 'utf8')
   } finally {
@@ -55,6 +61,7 @@ export const askerOf = (app: App): Ask => async (system, prompt) => {
 }
 
 type Digest = Pick<Step, 'title' | 'summary' | 'chapter' | 'isSide' | 'doneAt'>
+type Kept = { goal: string; decided: string[]; open: string[]; digests: [string, Digest][] }
 
 /** 1 つの会話の要約。ターンの id ごとに持ち、画面はできた分だけ使う。 */
 export class Summarizer {
@@ -65,9 +72,22 @@ export class Summarizer {
   private isBusy = false
   private retryAt = 0
   private readonly ask: Ask
+  private readonly name: string
 
-  constructor(ask: Ask) {
+  /** `id` は会話の番号。控えがあれば、そこから始める。 */
+  constructor(ask: Ask, id: string) {
     this.ask = ask
+    this.name = `flow-${id}`
+    this.restore()
+  }
+
+  private restore(): void {
+    const kept = load<Kept>(this.name)
+    if (kept === undefined) return
+    this.goal = kept.goal
+    this.decided = kept.decided
+    this.open = kept.open
+    for (const [key, digest] of kept.digests) this.digests.set(key, digest)
   }
 
   /** 分かっている要約を重ねる。まだのターンは、依頼文と返事の頭で出す。 */
@@ -78,10 +98,16 @@ export class Summarizer {
   /** 終わったターンが増えていれば、裏で要約する。走っている間は重ねて頼まない。 */
   async work(steps: readonly Step[], now = Date.now()): Promise<void> {
     if (this.isBusy || now < this.retryAt) return
-    const todo = steps.slice(-BACKFILL).find(step => !this.digests.has(step.id))
-    if (todo === undefined) return
+    const next = (): Step | undefined => steps.slice(-BACKFILL).find(step => !this.digests.has(step.id))
+    if (next() === undefined) return
+    const release = claim(this.name)
+    if (release === undefined) return
     this.isBusy = true
     try {
+      // ほかの画面が済ませた分を先に取り込む。
+      this.restore()
+      const todo = next()
+      if (todo === undefined) return
       const list = steps.map(step => ({ ...step, ...this.digests.get(step.id) }))
       const at = list.findIndex(step => step.id === todo.id)
       const found = parseSummary(await this.ask(SYSTEM, summaryPrompt(list, at, this)))
@@ -96,9 +122,11 @@ export class Summarizer {
         this.open = found.open
       }
       if (at === list.length - 1) await this.segment(steps)
+      save(this.name, { goal: this.goal, decided: this.decided, open: this.open, digests: [...this.digests].slice(-200) })
     } catch {
       this.retryAt = now + 60_000
     } finally {
+      release()
       this.isBusy = false
     }
   }

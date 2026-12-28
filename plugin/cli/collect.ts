@@ -7,10 +7,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 import type { Terminal } from '../types'
-import { clip } from '../hooks/domain/text'
+import { clip, shortName } from '../hooks/domain/text'
+import { briefOf } from './brief'
+import type { Target } from './brief'
 import { feed, newLog, noteOf } from './log'
 import type { App, Log } from './log'
 import { closedOf } from './screens'
+import { askerOf } from './summarize'
 
 /** 一覧だけに使う会話は、後ろのこの分だけ読む。 */
 const TAIL = 512 * 1024
@@ -140,7 +143,29 @@ export class Collector {
     const live = new Set(found.map(one => one.file))
     for (const file of this.feeds.keys()) if (!live.has(file)) this.feeds.delete(file)
 
-    return found
+    return found.map(one => {
+      const brief = briefOf(one.id)
+      if (brief === undefined || brief.now === '') return one
+      const count = (state: string) => brief.jobs.filter(job => job.state === state).length
+
+      return { ...one, job: brief.now, done: count('done'), total: brief.jobs.length, waiting: count('waiting') }
+    })
+  }
+
+  /** 仕事の一覧を頼む相手。全文は、頼み直す時にだけ読む。 */
+  targets(list: readonly Session[]): Target[] {
+    return list.filter(one => one.file !== '').map(one => ({
+      id: one.id,
+      isIdle: one.state === 'idle',
+      tail: this.feedOf(one.app, one.file, false).log,
+      whole: () => {
+        const feed = new Feed(one.app, one.file, true)
+        feed.update()
+
+        return feed.log
+      },
+      ask: askerOf(one.app),
+    }))
   }
 
   private read(app: App, file: string): Log | undefined {
@@ -185,7 +210,7 @@ export class Collector {
       out.push({
         id,
         app: 'claude',
-        name: String(one.name || path.basename(cwd.replace(/\\/g, '/')) || 'Claude'),
+        name: shortName(String(one.name || path.basename(cwd.replace(/\\/g, '/')) || 'Claude')),
         state,
         since: Number(one.statusUpdatedAt ?? one.updatedAt ?? 0),
         note: waitingFor !== '' ? waitingFor : one.status === 'shell' ? `裏で命令が動作中 · ${note}` : note,
@@ -297,7 +322,7 @@ export class Collector {
       out.push({
         id,
         app: 'codex',
-        name: clip(names.get(id) ?? 'Codex', 60),
+        name: clip(shortName(names.get(id) ?? 'Codex'), 60),
         state: isIdle ? 'idle' : 'working',
         since: log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
         note: noteOf(log, isIdle),
@@ -316,4 +341,5 @@ export class Collector {
 export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
+  ...(one.job === undefined ? {} : { job: one.job, done: one.done, total: one.total, waiting: one.waiting }),
 })

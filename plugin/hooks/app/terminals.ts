@@ -6,6 +6,7 @@ import type { Terminal } from '../../types'
 import { flags, frame, setTerminals } from '../store'
 
 let isReading = false
+let isAsking = false
 
 export async function refreshTerminals($: EngineInterface): Promise<void> {
   // 表に出ていない間は見に行かない。前の回が終わっていなければ重ねない。
@@ -24,5 +25,21 @@ export async function refreshTerminals($: EngineInterface): Promise<void> {
     flags.problem = '一覧を読めません(Node.js 23.6 以上が要ります)'
   } finally {
     isReading = false
+  }
+}
+
+/** 各ターミナルの仕事の一覧を頼み直す。古くなった分だけで、ほかの画面が頼んだ分は使い回す。 */
+export async function refreshBriefs($: EngineInterface): Promise<void> {
+  if (isAsking || flags.isShown === false) return
+  isAsking = true
+  try {
+    await $.process.run(
+      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'brief', '--exclude', await $.session.id()],
+      { timeoutMs: 300_000 },
+    )
+  } catch {
+    // 次の周期でやり直す。一覧は要約なしで出る。
+  } finally {
+    isAsking = false
   }
 }

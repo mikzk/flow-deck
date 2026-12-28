@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Terminal } from '../types'
 import { DANGER, WARN } from '../hooks/domain/color'
 import { tally, terminalLines } from '../hooks/domain/terminals'
-import { cells } from '../hooks/domain/text'
+import { cells, shortName } from '../hooks/domain/text'
 import { composeScreen } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 
@@ -25,14 +25,19 @@ const EMPTY: Screen = {
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
 
-test('ターミナル:1 つ 2 行で、名前・道具の種類・経過と、していることを出す', async () => {
-  const lines = terminalLines(LIST, 44, 10, NOW)
+test('ターミナル:1 つ 2 行で、名前・進み具合の線・経過と、仕事・待ちの数を出す', async () => {
+  const list = [
+    one('コード', { state: 'working', since: NOW - 252_000, note: 'Bash x', job: '最終確認の見本', done: 3, total: 4, waiting: 1 }),
+    one('監査', { app: 'codex' }),
+    one('コード2', { state: 'waiting', note: '許可の確認', job: '架電リスト', done: 0, total: 2, waiting: 0 }),
+  ]
+  const lines = terminalLines(list, 50, 10, NOW)
   expect(lines.map(textOf)).toEqual([
-    '● コード  Claude|4:12',
-    '  Bash 関連テストを流す|',
-    '○ 監査  Codex 31%|3分前',
+    '● コード   ━━━━━━━━━───  3/4|4:12',
+    '  最終確認の見本|待ち 1',
+    '○ 監査     Codex|3分前',
     '  終わりました。|',
-    '◆ コード2  Claude|3:00',
+    '◆ コード2  ────────────  0/2|3:00',
     '  返事待ち: 許可の確認|',
   ])
   expect(lines[4]?.runs[0]?.color).toBe(WARN)
@@ -40,13 +45,22 @@ test('ターミナル:1 つ 2 行で、名前・道具の種類・経過と、�
   expect(tally([])).toBe('')
 })
 
+test('進み具合:全部終わればいっぱい、仕事が 0 件なら線を出さない、数がおかしくても幅を守る', async () => {
+  const bar = (done: number, total: number) =>
+    textOf(terminalLines([one('a', { job: 'x', done, total })], 50, 2, NOW)[0])
+  expect(bar(5, 5)).toBe('○ a  ━━━━━━━━━━━━  5/5|3分前')
+  expect(bar(9, 5)).toBe('○ a  ━━━━━━━━━━━━  5/5|3分前')
+  expect(bar(0, 0)).toBe('○ a  Claude|3分前')
+})
+
 test('ターミナル:行がちょうど足りれば 2 行、1 行でも足りなければ詰め、それも入らなければ「ほか」', async () => {
   expect(terminalLines(LIST, 44, 6, NOW).length).toBe(6)
   expect(terminalLines(LIST, 44, 5, NOW).map(textOf)).toEqual([
-    '● コード  Bash 関連テストを流す|4:12',
-    '○ 監査  終わりました。|3分前',
+    '● コード   Bash 関連テストを流す|4:12',
+    '○ 監査     終わりました。|3分前',
     '◆ コード2  返事待ち: 許可の確認|3:00',
   ])
+  expect(textOf(terminalLines([one('a', { job: '仕事', done: 1, total: 3 })], 44, 1, NOW)[0])).toBe('○ a  1/3  仕事|3分前')
   expect(terminalLines(LIST, 44, 3, NOW).length).toBe(3)
   expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  Bash 関連テストを流す|4:12', '  ほか 2|'])
   expect(terminalLines([], 44, 6, NOW)).toEqual([])
@@ -54,7 +68,15 @@ test('ターミナル:行がちょうど足りれば 2 行、1 行でも足り�
 
 test('ターミナル:時刻が分からない時は何も書かない。数字キーは画面で切り替えられる時だけ', async () => {
   expect(textOf(terminalLines([one('a', { since: 0 })], 44, 4, NOW)[0])).toBe('○ a  Claude|')
-  expect(textOf(terminalLines(LIST, 44, 10, NOW, '監査', true)[2])).toBe('2 ○ 監査  Codex 31%|3分前')
+  expect(textOf(terminalLines(LIST, 44, 10, NOW, '監査', true)[2])).toBe('2 ○ 監査     Codex|3分前')
+})
+
+test('短い名前:長い名前は担当の言葉だけに。短い名前と、担当の無い名前はそのまま', async () => {
+  expect(shortName('あなたはコード2担当。既存案件には着手せず')).toBe('コード2')
+  expect(shortName('あなたは独立監査担当。コードは直さない')).toBe('監査')
+  expect(shortName('計画')).toBe('計画')
+  expect(shortName('コードの相談')).toBe('コードの相談')
+  expect(shortName('ユーザーフォルダ全体を整理')).toBe('ユーザーフォルダ全体を整理')
 })
 
 test('画面:どの大きさでも行の数と幅を守る', async () => {

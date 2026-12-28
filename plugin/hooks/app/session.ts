@@ -6,11 +6,12 @@ import {
 } from '../domain/color'
 import { PANE, flags, frame, hydrate, setBeat } from '../store'
 import { restoreRows } from './rows'
-import { refreshTerminals } from './terminals'
+import { refreshBriefs, refreshTerminals } from './terminals'
 import { tick } from './tick'
 
 const TICK_MS = 2000
 const TERMINALS_MS = 3000
+const BRIEFS_MS = 10_000
 /** 動いているものがある間の、描き直す間隔(1 秒に 12 回)。 */
 const BEAT_MS = 83
 /**
@@ -58,6 +59,9 @@ export async function startSession($: EngineInterface): Promise<void> {
   })
   $.clock.every(TERMINALS_MS, () => {
     void refreshTerminals($)
+  })
+  $.clock.every(BRIEFS_MS, () => {
+    void refreshBriefs($)
   })
   let count = 0
   let isBeating = false

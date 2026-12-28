@@ -7,8 +7,10 @@ import { ACCENTS, setAccent } from '../hooks/domain/color'
 import { composeScreen } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 import { Painter, lineOf } from './ansi'
+import { refreshBriefs } from './brief'
 import { Collector, publicOf } from './collect'
 import type { Session } from './collect'
+import { sweep } from './keep'
 import { SCREENS_MS, cachedScreens, readScreens } from './screens'
 import { Summarizer, askerOf, plain } from './summarize'
 
@@ -20,17 +22,18 @@ const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様�
   flow-deck snapshot        一覧を 1 回だけ出す(--json で JSON)
 
   --focus <名前>   はじめに開くターミナル(既定は「計画」か plan。無ければいちばん古いもの)
-  --ai             見出し・目的・決まったことを AI に要約させる(既定は切。利用枠を使う)
+  --no-ai          仕事の一覧・見出し・目的・決まったことの要約を頼まない(頼むと利用枠を使う)
   --color <名前>   差し色: ${Object.keys(ACCENTS).join(' / ')}
 
   画面の中では  1-9 切り替え  ↑↓・ホイール 流れをさかのぼる  q 終了`
 
 type Options = { focus: string; isAi: boolean; color: string; isJson: boolean; exclude: string; rest: string[] }
 export const parseArgs = (args: readonly string[]): Options => {
-  const o: Options = { focus: '', isAi: false, color: '', isJson: false, exclude: '', rest: [] }
+  const o: Options = { focus: '', isAi: true, color: '', isJson: false, exclude: '', rest: [] }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
-    if (arg === '--ai') o.isAi = true
+    if (arg === '--no-ai') o.isAi = false
+    else if (arg === '--ai') o.isAi = true
     else if (arg === '--json') o.isJson = true
     else if (arg === '--focus') o.focus = args[++i] ?? ''
     else if (arg === '--color') o.color = args[++i] ?? ''
@@ -185,7 +188,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     let steps = log.steps.map(step => plain(step, one.name))
     let digest: Pick<Screen, 'goal' | 'decided' | 'open'> = { goal: '', decided: [], open: [] }
     if (o.isAi) {
-      const ai = summarizers.get(one.id) ?? new Summarizer(askerOf(one.app))
+      const ai = summarizers.get(one.id) ?? new Summarizer(askerOf(one.app), one.id)
       summarizers.set(one.id, ai)
       void ai.work(log.steps)
       steps = ai.apply(log.steps, one.name)
@@ -280,6 +283,19 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     }
     lookScreens()
     timers.push(setInterval(lookScreens, SCREENS_MS))
+    if (o.isAi) {
+      sweep()
+      let isAsking = false
+      const askBriefs = (): void => {
+        if (isAsking) return
+        isAsking = true
+        void refreshBriefs(collector.targets(list)).catch(() => undefined).finally(() => {
+          isAsking = false
+        })
+      }
+      askBriefs()
+      timers.push(setInterval(askBriefs, 5000))
+    }
     timers.push(setInterval(refresh, 1000))
     // 動いているものがある間だけ、波と印を 1 秒に 12 回動かす。
     timers.push(
@@ -316,6 +332,14 @@ export const main = async (args: readonly string[]): Promise<number> => {
     return 0
   }
   if (command === 'side') return openSide(args.filter((_, i) => i !== args.indexOf('side')))
+  if (command === 'brief') {
+    // ペインが裏で呼ぶ。古くなった仕事の一覧を頼み直して終わる。
+    const collector = new Collector()
+    collector.screens = await cachedScreens()
+    await refreshBriefs(collector.targets(collector.list(Date.now(), o.exclude)))
+
+    return 0
+  }
   if (command === 'snapshot') {
     const now = Date.now()
     const collector = new Collector()
