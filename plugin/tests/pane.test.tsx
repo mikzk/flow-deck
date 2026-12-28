@@ -53,7 +53,7 @@ test('ターンが終わると流れに積まれ、走っている間は「い�
 
 const TERMINAL = { id: 'x', app: 'codex', name: '監査', state: 'working', since: 0, note: 'Shell npm test' }
 
-test('ほかのターミナル:集めた結果がペインに出る。自分は外すよう頼む', async ($, on) => {
+test('ターミナル:集めた結果がペインに出る。自分も一覧に入り、名前がいちばん上に出る', async ($, on) => {
   const clock = mock.clock(on, { now: 1000 })
   const asked: string[][] = []
   on('command.register', () => ({ value: { command: 'flow-deck' } }))
@@ -65,17 +65,19 @@ test('ほかのターミナル:集めた結果がペインに出る。自分は�
 
     return {
       value: {
-        exitCode: 0, stdout: JSON.stringify([TERMINAL]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+        exitCode: 0, stdout: JSON.stringify([TERMINAL, { ...TERMINAL, id: 'me', app: 'claude', name: '計画', state: 'idle', note: '終わりました。' }]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
       },
     }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(3100)
 
-  expect(asked[0]?.slice(2)).toEqual(['snapshot', '--json', '--exclude', 'me'])
+  expect(asked[0]?.slice(2)).toEqual(['snapshot', '--json'])
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('')
-  expect(shown).toContain('動作中\u00a01')
+  expect(shown.startsWith('計画')).toBe(true)
+  expect(shown).toContain('動作中\u00a01\u00a0·\u00a0空き\u00a01')
+  expect((await ui.find({ type: 'Text', text: /^\u00a0計画/ }))?.props.bold).toBe(true)
   expect(shown).toContain('監査')
   expect(shown).toContain('Shell\u00a0npm\u00a0test')
   await ui.unmount()

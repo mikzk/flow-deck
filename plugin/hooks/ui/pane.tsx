@@ -23,7 +23,12 @@ export function renderPane(
   // 左右に 2 桁ずつの余白を取り、高さは窓ちょうどに収める(エンジンに全体をスクロールさせない)。
   const columns = Math.max(24, e.props.bodyColumns - 4)
   const made = composeScreen(
-    { ...f, problem: flags.problem },
+    {
+      ...f,
+      problem: flags.problem,
+      selected: flags.sessionId,
+      title: f.terminals.find(one => one.id === flags.sessionId)?.name,
+    },
     columns,
     Math.max(14, e.props.scroll.bodyRows),
     now,
