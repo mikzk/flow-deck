@@ -1,0 +1,291 @@
+// 記録の読み取りと、ターミナルの集め方。記録はすべて作り物。
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import './setup.mjs'
+
+const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
+const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
+const { parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
+const { Summarizer } = await import('../plugin/cli/summarize.ts')
+const { lineOf, Painter } = await import('../plugin/cli/ansi.ts')
+
+const T0 = Date.UTC(2026, 0, 5, 3, 0, 0)
+const iso = s => new Date(T0 + s * 1000).toISOString()
+const read = (app, lines) => {
+  const log = newLog(app)
+  for (const line of lines) feed(log, typeof line === 'string' ? line : JSON.stringify(line))
+
+  return log
+}
+const user = (s, content, more = {}) => ({ type: 'user', uuid: `u${s}`, timestamp: iso(s), message: { role: 'user', content }, ...more })
+const says = (s, content, more = {}) => ({
+  type: 'assistant', timestamp: iso(s),
+  message: { model: 'claude-test-1', content, usage: { input_tokens: 5, cache_read_input_tokens: 90, cache_creation_input_tokens: 5 } }, ...more,
+})
+const ended = s => ({ type: 'system', subtype: 'turn_duration', timestamp: iso(s) })
+
+const event = (s, payload) => ({ type: 'event_msg', timestamp: iso(s), payload })
+const item = (s, type, more) => event(s, { type: 'item_completed', item: { type, ...more } })
+const codexTurn = (s, prompt) => [
+  event(s, { type: 'task_started', turn_id: `turn-${s}`, model_context_window: 1000 }),
+  { type: 'turn_context', timestamp: iso(s), payload: { model: 'gpt-test' } },
+  item(s, 'UserMessage', { content: [{ type: 'text', text: prompt }] }),
+]
+
+test('Claude Code:依頼・道具・返事を 1 ターンに起こし、終わりの印で流れに積む', () => {
+  const lines = [
+    user(0, 'テストを直して'),
+    says(5, [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test', description: 'テストを流す' } }]),
+    user(6, [{ type: 'tool_result', content: 'ok' }]),
+    says(9, [{ type: 'text', text: '直しました。続き' }]),
+  ]
+  const running = read('claude', lines)
+  assert.equal(running.live.prompt, 'テストを直して')
+  assert.equal(noteOf(running, false), 'Bash テストを流す')
+  assert.equal(running.tokens, 100)
+  const done = read('claude', [...lines, ended(10)])
+  assert.equal(done.live, null)
+  assert.deepEqual(done.steps.map(s => [s.prompt, s.answer, s.tools]), [['テストを直して', '直しました。続き', ['Bash']]])
+  assert.equal(noteOf(done, true), '直しました。')
+  assert.equal(noteOf(done, false), '考え中')
+})
+
+test('Claude Code:別のセッションの伝言は依頼、注意書き・サブエージェント・命令の記録は依頼ではない', () => {
+  const log = read('claude', [
+    user(0, 'Another Claude session sent a message:\n<cross-session-message from="x" from-name="計画">\n#1 をお願いします\n</cross-session-message>', { isMeta: true }),
+    user(1, '注意書き', { isMeta: true }),
+    user(2, 'サブの依頼', { isSidechain: true }),
+    user(3, '<command-name>/clear</command-name>'),
+  ])
+  assert.equal(log.live.prompt, '計画から: #1 をお願いします')
+  assert.equal(log.steps.length, 0)
+  const named = read('claude', [user(0, '<cross-session-message from-name="監査">監査から:OK です</cross-session-message>', { isMeta: true })])
+  assert.equal(named.live.prompt, '監査から:OK です')
+})
+
+test('Claude Code:中断で終わる。途中から読んだ時は last-prompt を依頼に使う。壊れた行は飛ばす', () => {
+  const cut = read('claude', [user(0, '依頼'), says(1, [{ type: 'text', text: '途中' }]), user(2, [{ type: 'text', text: '[Request interrupted by user]' }])])
+  assert.equal(cut.live, null)
+  assert.equal(cut.steps[0].answer, '途中')
+  const joined = read('claude', [
+    '{"type":"assis', 'null', '[]', '',
+    says(1, [{ type: 'tool_use', name: 'Read', input: { file_path: 'C:\\a\\b\\c.ts' } }]),
+    { type: 'last-prompt', lastPrompt: '前からの依頼' },
+  ])
+  assert.equal(joined.live.prompt, '前からの依頼')
+  assert.equal(noteOf(joined, false), 'Read b/c.ts')
+})
+
+test('Codex:依頼・命令・返事・コンテキスト量を読み、task_complete で積む', () => {
+  const lines = [
+    ...codexTurn(0, '調べて'),
+    { type: 'response_item', timestamp: iso(1), payload: { type: 'custom_tool_call', name: 'exec', input: 'await tools.exec_command({cmd:"git status --short"})' } },
+  ]
+  const running = read('codex', lines)
+  assert.equal(noteOf(running, false), 'Shell git status --short')
+  const ran = read('codex', [...lines, item(2, 'CommandExecution', { command: ['pwsh.exe', '-Command', 'git status'] })])
+  assert.deepEqual(ran.live.actions, ['Shell git status'])
+  const done = read('codex', [
+    ...lines,
+    event(3, { type: 'token_count', info: { last_token_usage: { total_tokens: 250 }, model_context_window: 1000 } }),
+    event(4, { type: 'task_complete', last_agent_message: '変わりなしです。' }),
+  ])
+  assert.equal(done.live, null)
+  assert.equal(done.model, 'gpt-test')
+  assert.deepEqual([done.tokens, done.window], [250, 1000])
+  assert.deepEqual(done.steps.map(s => [s.prompt, s.answer]), [['調べて', '変わりなしです。']])
+})
+
+test('Codex:走っている途中の追い書きは同じ依頼。中断でも終わる。命令の包みを外す', () => {
+  const log = read('codex', [...codexTurn(0, '調べて'), item(1, 'UserMessage', { content: [{ text: 'やっぱり直して' }] })])
+  assert.equal(log.live.prompt, '調べて / やっぱり直して')
+  feed(log, JSON.stringify(event(2, { type: 'turn_aborted' })))
+  assert.equal(log.live, null)
+  assert.equal(commandOf(['bash', '-lc', 'ls -la']), 'ls -la')
+  assert.equal(commandOf(['git', 'log']), 'git log')
+  assert.equal(commandOf(undefined), '')
+})
+
+// ── 集める ──
+
+const uuid7 = (ms, tail) => {
+  const hex = ms.toString(16).padStart(12, '0')
+
+  return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-${tail.padStart(12, '0')}`
+}
+const makeHome = () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-deck-test-'))
+  const at = { claude: path.join(root, 'claude'), codex: path.join(root, 'codex') }
+  const put = (file, text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+  }
+  const jsonl = lines => lines.map(line => `${JSON.stringify(line)}\n`).join('')
+
+  return {
+    root, at, put, jsonl,
+    claude(id, info, lines = []) {
+      put(path.join(at.claude, 'sessions', `${info.file ?? info.pid}.json`), JSON.stringify({ sessionId: id, cwd: 'C:\\w\\app', kind: 'interactive', startedAt: 1, ...info }))
+      put(path.join(at.claude, 'projects', 'C--w-app', `${id}.jsonl`), jsonl(lines))
+    },
+    codex(id, meta, lines, day = new Date(bornAt(id))) {
+      const dir = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(n => String(n).padStart(2, '0'))
+      put(path.join(at.codex, 'thread-writer-locks', `${id}.lock`), '')
+      const file = path.join(at.codex, 'sessions', ...dir, `rollout-x-${id}.jsonl`)
+      put(file, jsonl([{ type: 'session_meta', payload: { id, source: 'cli', base_instructions: { text: 'あ'.repeat(60_000) }, ...meta } }, ...lines]))
+
+      return file
+    },
+    done: () => fs.rmSync(root, { recursive: true, force: true }),
+  }
+}
+const ID = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+test('集める:Claude Code の状態。shell は空き、waiting は返事待ち、知らない値は決めつけない', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const pid = process.pid
+  const lines = [user(0, '依頼'), says(1, [{ type: 'text', text: '終わりました。' }]), ended(2)]
+  home.claude(ID(1), { pid, file: 1, name: 'a', status: 'shell', startedAt: 1 }, lines)
+  home.claude(ID(2), { pid, file: 2, name: 'b', status: 'waiting', waitingFor: '許可', startedAt: 2 }, lines)
+  home.claude(ID(3), { pid, file: 3, name: 'c', status: 'そのうち増える値', startedAt: 3 }, lines)
+  home.claude(ID(4), { pid, file: 4, name: 'd', status: 'busy', startedAt: 4 }, [user(0, '依頼')])
+  home.claude(ID(5), { pid: 2 ** 30, file: 5, name: '落ちた', status: 'busy' }, lines)
+  home.claude(ID(6), { pid, file: 6, name: '裏方', status: 'busy', kind: 'print' }, lines)
+  home.put(path.join(home.at.claude, 'sessions', '7.abc.key'), '読んではいけない')
+  const list = new Collector(home.at).list(T0)
+  assert.deepEqual(list.map(one => [one.name, one.state, one.note]), [
+    ['a', 'idle', '裏で命令が動作中 · 終わりました。'],
+    ['b', 'waiting', '許可'],
+    ['c', 'idle', '終わりました。'],
+    ['d', 'working', '依頼'],
+  ])
+  assert.deepEqual(new Collector(home.at).list(T0, ID(1)).map(one => one.name), ['b', 'c', 'd'])
+  assert.equal('file' in publicOf(list[0]), false)
+})
+
+test('集める:Codex は開いている会話だけ。見張り役と exec と古いものは出さず、名前は後から付けたもの', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const now = Date.now()
+  const main = uuid7(now - 5000, '1')
+  const guard = uuid7(now - 4000, '2')
+  const batch = uuid7(now - 3000, '3')
+  const stale = uuid7(now - 2000, '4')
+  const midnight = uuid7(now - 1000, '5')
+  home.codex(main, {}, codexTurn(0, '調べて'))
+  home.codex(guard, { parent_thread_id: main, source: { subagent: {} } }, codexTurn(0, 'x'))
+  home.codex(batch, { source: 'exec' }, codexTurn(0, 'x'))
+  const old = home.codex(stale, {}, codexTurn(0, 'x'))
+  fs.utimesSync(old, new Date(now - 13 * 3_600_000), new Date(now - 13 * 3_600_000))
+  home.codex(midnight, {}, [...codexTurn(0, 'y'), event(1, { type: 'task_complete', last_agent_message: 'はい。' })], new Date(now - 1000 - 86_400_000))
+  home.put(path.join(home.at.codex, 'session_index.jsonl'), home.jsonl([{ id: main, thread_name: '前の名前' }, { id: main, thread_name: '監査' }]))
+  assert.deepEqual(new Collector(home.at).list(now).map(one => [one.name, one.state, one.note]), [
+    ['監査', 'working', '調べて'],
+    ['Codex', 'idle', 'はい。'],
+  ])
+})
+
+test('集める:どちらも入っていない PC では空の一覧', () => {
+  const none = path.join(os.tmpdir(), 'flow-deck-none')
+  assert.deepEqual(new Collector({ claude: none, codex: none }).list(), [])
+})
+
+test('続きから読む:書きかけの行と文字の途中を待ち、書き直されたら最初から', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const file = path.join(home.root, 'a.jsonl')
+  const bytes = Buffer.from(`${JSON.stringify(user(0, '日本語の依頼'))}\n`)
+  home.put(file, bytes.subarray(0, 100))
+  const one = new Feed('claude', file, true)
+  one.update()
+  assert.equal(one.log.live, null)
+  fs.appendFileSync(file, bytes.subarray(100))
+  one.update()
+  one.update()
+  assert.equal(one.log.live.prompt, '日本語の依頼')
+  home.put(file, `${JSON.stringify(user(9, '別'))}\n`)
+  one.update()
+  assert.equal(one.log.live.prompt, '別')
+  assert.equal(one.log.steps.length, 0)
+})
+
+test('大きな記録:一覧は後ろだけ、開いた会話は全部読む', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const file = path.join(home.root, 'big.jsonl')
+  const turns = Array.from({ length: 150 }, (_, i) => [user(i * 10, `依頼${i}`), says(i * 10 + 1, [{ type: 'text', text: 'あ'.repeat(3000) }]), ended(i * 10 + 2)]).flat()
+  home.put(file, home.jsonl(turns))
+  const tail = new Feed('claude', file, false)
+  tail.update()
+  const whole = new Feed('claude', file, true)
+  whole.update()
+  assert.equal(whole.log.steps.length, 150)
+  assert.ok(tail.log.steps.length > 10 && tail.log.steps.length < 150)
+  assert.equal(tail.log.steps.at(-1).prompt, '依頼149')
+})
+
+// ── 画面と要約 ──
+
+test('引数と、はじめに開くターミナル', () => {
+  assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, exclude: '', rest: ['side'] })
+  const list = [{ id: '1', name: 'コード' }, { id: '2', name: '計画' }, { id: '3', name: '監査2' }]
+  assert.equal(pickFocus(list, '').id, '2')
+  assert.equal(pickFocus(list, '監査').id, '3')
+  assert.equal(pickFocus([...list, { id: '4', name: '計画' }], '').id, '4')
+  assert.equal(pickFocus(list, '1').id, '1')
+  assert.equal(pickFocus(list.slice(0, 1), '').id, '1')
+  assert.equal(pickFocus([], ''), undefined)
+})
+
+test('端末への書き出し:右端をそろえ、変わった行だけ書く', () => {
+  assert.equal(lineOf({ runs: [{ text: '流れ' }], right: { text: '3' } }, 10), '流れ     3')
+  assert.equal(lineOf({ runs: [{ text: 'a', color: '#ff0010', isBold: true }] }, 10), '\u001b[1;38;2;255;0;16ma\u001b[0m')
+  const painter = new Painter()
+  assert.match(painter.diff(['a', 'b'], 0), /a.*b/s)
+  assert.equal(painter.diff(['a', 'b'], 0), '')
+  const next = painter.diff(['a', 'c'], 2)
+  assert.ok(next.includes('\u001b[2;1H  c') && !next.includes('\u001b[1;1H'))
+})
+
+const step = id => ({ id, prompt: `依頼 ${id}`, answer: '返事です。続き', tools: [], at: 0 })
+
+test('要約:頼むのは直近 5 つまで。失敗したら 1 分は頼まず、画面は依頼文のまま', async () => {
+  let asked = 0
+  const ai = new Summarizer(async system => {
+    asked++
+
+    return system.includes('GOAL:') ? 'GOAL: 目的\nTITLE: 見出し\nSTEP: 説明\nDECIDED: 決定\nOPEN: なし' : '1-7 | 本筋 | 章'
+  })
+  const steps = Array.from({ length: 7 }, (_, i) => step(String(i)))
+  for (let i = 0; i < 10; i++) await ai.work(steps)
+  assert.equal(asked, 5 + 1)
+  assert.deepEqual([ai.goal, ai.decided, ai.open], ['目的', ['決定'], []])
+  assert.deepEqual(ai.apply(steps, '名前').map(one => one.chapter), Array(7).fill('章'))
+
+  let failed = 0
+  const bad = new Summarizer(async () => {
+    failed++
+    throw new Error('x')
+  })
+  await bad.work(steps, T0)
+  await bad.work(steps, T0 + 1000)
+  assert.equal(failed, 1)
+  assert.deepEqual(bad.apply(steps.slice(0, 1), '名前').map(one => [one.title, one.summary, one.chapter]), [['依頼 0', '返事です。続き', '名前']])
+})
+
+test('入口:知らない指示は 1、一覧は JSON、端末でなければ画面を開かない', () => {
+  const entry = fileURLToPath(new URL('../plugin/cli/flow-deck.mjs', import.meta.url))
+  const none = path.join(os.tmpdir(), 'flow-deck-none')
+  const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: none, CODEX_HOME: none } })
+  assert.deepEqual([run('snapshot', '--json').stdout.trim(), run('snapshot', '--json').status], ['[]', 0])
+  assert.equal(run('なにか').status, 1)
+  assert.equal(run('watch').status, 1)
+  assert.match(run('--help').stdout, /flow-deck side/)
+})

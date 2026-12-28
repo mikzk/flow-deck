@@ -1,2 +1,86 @@
 # flow-deck
-会話の流れと、ほかのターミナル(Claude Code・Codex)の様子を 1 枚で見る
+
+会話の流れと、**ほかのターミナルがいま何をしているか**を 1 枚で見る。Claude Code と Codex の両方で使える。
+「計画」のターミナルの横に置いておくためのもの。
+
+<img src="./media/flow-deck.png" width="420" alt="flow-deck の画面(作り物のデータ)">
+
+[rintaroyamaoka/claude-context-flow](https://github.com/rintaroyamaoka/claude-context-flow)(MIT)を元にした改変版。
+
+## 見えるもの
+
+- **ターミナル** — 開いている Claude Code と Codex を並べる。名前、動作中・返事待ち・空き、経過時間、いましていること(空きなら最後の返事の頭)
+- **流れ** — ターンの並び。Claude Code のペインでは、本筋と寄り道に分ける
+- **いま** — 走っている依頼と、直近のツール。動いている間だけ細い波が流れる
+- **計器** — モデルとコンテキスト量。70% を超えると黄、90% から赤
+- **目的・決まったこと・残っていること** — Claude Code のペインと、`--ai` を付けた単体の画面で出る
+
+## 使い方
+
+Node.js 23.6 以上が要る。依存パッケージと build は無い。
+
+### Claude Code のペインとして
+
+```
+claude plugin install flow-deck --marketplace mikzk/flow-deck
+```
+
+ペインは自動で開く。元の context-flow と両方を入れると、要約の呼び出しも 2 重になる。どちらかを切る。
+
+```
+claude plugin disable context-flow@claude-context-flow
+```
+
+`/flow-deck` で開き直す。`/flow-deck color` で差し色(aurora / ocean / sakura / mono)、`/flow-deck bg` で背景を切り替える。
+
+### Codex と使う(単体の画面)
+
+Codex には横にペインを足す仕組みが無いので、端末を分割して隣で動かす。
+
+```
+git clone https://github.com/mikzk/flow-deck
+cd flow-deck
+npm link
+
+flow-deck codex     # 右に画面を出してから Codex を開く
+flow-deck side      # もう開いている端末の右に出す
+flow-deck           # この端末にそのまま出す
+```
+
+自動の分割は herdr・tmux・Windows Terminal に対応。`1`〜`9` かクリックで見る会話を切り替え、`↑↓` で流れをさかのぼり、`q` で終わる。
+
+| 引数 | |
+| --- | --- |
+| `--focus <名前>` | はじめに開くターミナル。既定は「計画」か plan |
+| `--ai` | 見出し・目的・決まったことを要約させる。既定は切 |
+| `--color <名前>` | 差し色 |
+
+## 知っておくこと
+
+- **読むだけ。** `~/.claude` と `~/.codex` の記録を読み、何も書かない。鍵や認証のファイルは開かない。
+- **ペインの要約は Haiku を呼ぶ**(元の context-flow と同じ)。
+- **`--ai` は利用枠を使う。** 終わったターンごとに 1〜2 回、Claude の会話は `claude -p`、Codex の会話は `codex exec` に頼む。
+- **Codex の「許可待ち」は見分けられない。** 記録に残らないので「動作中」と出る。
+- **単体の画面では、Claude Code のコンテキストは量だけ。** 記録にウィンドウの大きさが無いので % は出ない。
+- 記録の形はどちらも公開された仕様ではない。更新で読めなくなることがある。
+
+## 元から変えたこと
+
+- ターミナルの一覧と、Codex・単体の画面を足した
+- 全体に流れる虹と棒の波形をやめ、動くのは「いま」の波・印・見出しの光だけにした
+- 描き直しを毎秒 30 回から、動いている間 12 回・止まっている間 1 回に減らした
+- 起動アニメーション(花火・雷・台風)、警報の火花、一部の配色を外した
+
+## 開発
+
+```
+npm test                 # 記録の読み取り・集め方・単体の画面
+npm run test:pane        # ペイン(claude plugin test)
+npm run validate
+```
+
+`plugin/hooks/domain/` が両方で使う純粋な組み立て、`plugin/hooks/{app,ui}` がペイン、`plugin/cli/` が単体の画面。
+
+## ライセンス
+
+MIT。元の著作権表示は [LICENSE](./LICENSE) に残している。

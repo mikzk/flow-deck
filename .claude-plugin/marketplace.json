@@ -1,0 +1,12 @@
+{
+  "name": "flow-deck",
+  "owner": { "name": "mikzk" },
+  "description": "会話の流れと、ほかのターミナルの様子を 1 枚で見る",
+  "plugins": [
+    {
+      "name": "flow-deck",
+      "source": "./plugin",
+      "description": "会話の流れと、ほかのターミナル(Claude Code・Codex)の様子をチャットの横に出す"
+    }
+  ]
+}

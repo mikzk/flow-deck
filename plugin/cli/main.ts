@@ -1,0 +1,278 @@
+// 単体の画面と、ペインへ渡す一覧。
+import { spawn, spawnSync } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { ACCENTS, setAccent } from '../hooks/domain/color'
+import { composeScreen } from '../hooks/domain/view'
+import type { Row, Screen } from '../hooks/domain/view'
+import { Painter, lineOf } from './ansi'
+import { Collector, publicOf } from './collect'
+import type { Session } from './collect'
+import { Summarizer, askerOf, plain } from './summarize'
+
+const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様子を 1 枚で見る
+
+  flow-deck                 この端末に画面を出す
+  flow-deck side            右側を分割して画面を出す(herdr / tmux / Windows Terminal)
+  flow-deck codex [引数…]   右側に画面を出してから、この端末で Codex を開く
+  flow-deck snapshot        一覧を 1 回だけ出す(--json で JSON)
+
+  --focus <名前>   はじめに開くターミナル(既定は「計画」か plan。無ければいちばん古いもの)
+  --ai             見出し・目的・決まったことを AI に要約させる(既定は切。利用枠を使う)
+  --color <名前>   差し色: ${Object.keys(ACCENTS).join(' / ')}
+
+  画面の中では  1-9 切り替え  ↑↓・ホイール 流れをさかのぼる  q 終了`
+
+type Options = { focus: string; isAi: boolean; color: string; isJson: boolean; exclude: string; rest: string[] }
+export const parseArgs = (args: readonly string[]): Options => {
+  const o: Options = { focus: '', isAi: false, color: '', isJson: false, exclude: '', rest: [] }
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--ai') o.isAi = true
+    else if (arg === '--json') o.isJson = true
+    else if (arg === '--focus') o.focus = args[++i] ?? ''
+    else if (arg === '--color') o.color = args[++i] ?? ''
+    else if (arg === '--exclude') o.exclude = args[++i] ?? ''
+    else if (arg !== undefined) o.rest.push(arg)
+  }
+
+  return o
+}
+
+/** はじめに開くターミナル。同じ名前が並んでいたら、後から開いた方。 */
+export const pickFocus = (list: readonly Session[], asked: string): Session | undefined =>
+  asked !== ''
+    ? (list.findLast(one => one.name === asked || one.id === asked) ?? list.findLast(one => one.name.includes(asked)))
+    : (list.findLast(one => /^(計画|plan)/i.test(one.name)) ?? list[0])
+
+const ENTRY = fileURLToPath(new URL('./flow-deck.mjs', import.meta.url))
+
+/** 右側を分割して、そこで画面を動かす。 */
+const openSide = (given: readonly string[]): number => {
+  // Codex の中から `!flow-deck side` と打った時は、その会話を開く。
+  const own = process.env.CODEX_THREAD_ID ?? ''
+  const args = own === '' || given.includes('--focus') ? given : [...given, '--focus', own]
+  const quiet = { encoding: 'utf8', windowsHide: true } as const
+  const fail = (what: string): number => {
+    console.error(`${what}。右側に端末を 1 つ開いて、flow-deck を実行してください。`)
+
+    return 1
+  }
+  if (process.env.HERDR_ENV === '1') {
+    const herdr = process.env.HERDR_BIN_PATH || 'herdr'
+    const made = spawnSync(
+      herdr,
+      ['pane', 'split', '--pane', process.env.HERDR_PANE_ID ?? '', '--direction', 'right', '--ratio', '0.66', '--no-focus', '--cwd', process.cwd()],
+      quiet,
+    )
+    const id = /"pane_id"\s*:\s*"([^"]+)"/.exec(made.stdout ?? '')?.[1]
+    if (made.status !== 0 || id === undefined) return fail('herdr の画面を分割できませんでした')
+    // 新しいペインのシェルが読む 1 行なので、空白を含む場所は引用符で囲む。
+    const words = [ENTRY.replace(/\\/g, '/'), ...args].map(word => (/^[\w./:-]+$/.test(word) ? word : `"${word.replace(/["`$]/g, '')}"`))
+    const ran = spawnSync(herdr, ['pane', 'run', id, `node ${words.join(' ')}`], quiet)
+
+    return ran.status === 0 ? 0 : fail('分割した画面で flow-deck を動かせませんでした')
+  }
+  if (process.env.TMUX) {
+    const ran = spawnSync('tmux', ['split-window', '-h', '-d', '-l', '34%', process.execPath, ENTRY, ...args], quiet)
+
+    return ran.status === 0 ? 0 : fail('tmux の画面を分割できませんでした')
+  }
+  if (process.env.WT_SESSION) {
+    const ran = spawnSync(
+      'wt.exe',
+      ['-w', '0', 'split-pane', '-V', '-s', '0.34', '-d', process.cwd(), process.execPath, ENTRY, ...args, ';', 'move-focus', 'left'],
+      quiet,
+    )
+
+    return ran.status === 0 ? 0 : fail('Windows Terminal の画面を分割できませんでした')
+  }
+
+  return fail('この端末は自動で分割できません')
+}
+
+const watch = (o: Options): Promise<number> => {
+  if (!process.stdout.isTTY || !process.stdin.isTTY) {
+    console.error('flow-deck の画面は端末の中で開いてください。一覧だけなら flow-deck snapshot。')
+
+    return Promise.resolve(1)
+  }
+  const collector = new Collector()
+  const painter = new Painter()
+  const summarizers = new Map<string, Summarizer>()
+  let list: Session[] = []
+  let openId = ''
+  let scroll = 0
+  let maxScroll = 0
+  let rows: Row[] = []
+  let problem: string | undefined
+
+  const collect = (): void => {
+    try {
+      list = collector.list()
+      problem = list.length === 0 ? '動いている Claude Code・Codex が見つかりません' : undefined
+    } catch (error) {
+      problem = `一覧を読めませんでした: ${(error as Error).message}`
+    }
+    if (!list.some(one => one.id === openId)) {
+      openId = pickFocus(list, o.focus)?.id ?? ''
+      scroll = 0
+    }
+  }
+
+  const screenOf = (): Screen => {
+    const one = list.find(each => each.id === openId)
+    const base: Screen = {
+      meter: null, goal: '', steps: [], live: null, agents: [], decided: [], open: [],
+      terminals: list, scroll, selected: openId, hasKeys: true, problem,
+      hint: '1-9 切替  ↑↓ 流れ  q 終了',
+    }
+    if (one === undefined || one.file === '') return { ...base, title: one?.name }
+    const feed = collector.feedOf(one.app, one.file, true)
+    try {
+      feed.update()
+    } catch {
+      // 消えたか、まだ書かれていない。次のコマで読み直す。
+    }
+    const log = feed.log
+    let steps = log.steps.map(step => plain(step, one.name))
+    let digest: Pick<Screen, 'goal' | 'decided' | 'open'> = { goal: '', decided: [], open: [] }
+    if (o.isAi) {
+      const ai = summarizers.get(one.id) ?? new Summarizer(askerOf(one.app))
+      summarizers.set(one.id, ai)
+      void ai.work(log.steps)
+      steps = ai.apply(log.steps, one.name)
+      digest = ai
+    }
+
+    return {
+      ...base,
+      title: one.name,
+      goal: digest.goal,
+      decided: digest.decided,
+      open: digest.open,
+      steps,
+      live: one.state === 'idle' ? null : log.live,
+      meter: {
+        model: log.model,
+        tokens: log.tokens,
+        window: log.window,
+        percent: log.tokens !== undefined && log.window > 0 ? (log.tokens / log.window) * 100 : undefined,
+      },
+    }
+  }
+
+  let screen: Screen
+  const draw = (): void => {
+    const width = process.stdout.columns ?? 80
+    const margin = width >= 40 ? 2 : 0
+    const columns = Math.max(20, width - margin * 2)
+    const made = composeScreen({ ...screen, scroll }, columns, Math.max(10, process.stdout.rows ?? 24), Date.now())
+    rows = made.rows
+    maxScroll = made.maxScroll
+    process.stdout.write(painter.diff(rows.map(row => lineOf(row, columns)), margin))
+  }
+  const refresh = (): void => {
+    collect()
+    screen = screenOf()
+    draw()
+  }
+  const show = (id: string | undefined): void => {
+    if (id === undefined) return
+    openId = id
+    scroll = 0
+    screen = screenOf()
+    draw()
+  }
+  const move = (by: number): void => {
+    scroll = Math.min(maxScroll, Math.max(0, Math.min(scroll, maxScroll) + by))
+    draw()
+  }
+
+  return new Promise(resolve => {
+    const timers: NodeJS.Timeout[] = []
+    const restore = (): void => {
+      process.stdout.write('\u001b[?1006l\u001b[?1000l\u001b[?25h\u001b[?1049l')
+    }
+    const quit = (): void => {
+      timers.forEach(clearInterval)
+      process.stdin.setRawMode(false)
+      process.stdin.pause()
+      resolve(0)
+    }
+    process.once('exit', restore)
+    process.stdout.write('\u001b[?1049h\u001b[?25l\u001b[?1000h\u001b[?1006h\u001b[2J')
+    process.stdin.setRawMode(true)
+    process.stdin.setEncoding('utf8')
+    process.stdin.on('data', (data: string) => {
+      for (const hit of data.matchAll(/\u001b\[<(\d+);\d+;(\d+)([Mm])|\u001b\[([AB])|\u001b\[([56])~|([\s\S])/g)) {
+        const [, button, y, edge, arrow, page, key] = hit
+        if (button === '64') move(3)
+        else if (button === '65') move(-3)
+        else if (button === '0' && edge === 'M') {
+          const press = rows[Number(y) - 1]?.press
+          if (press?.kind === 'terminal') show(press.id)
+        } else if (arrow !== undefined) move(arrow === 'A' ? 1 : -1)
+        else if (page !== undefined) move(page === '5' ? 10 : -10)
+        else if (key === 'q' || key === '\u0003') return quit()
+        else if (key !== undefined && /[1-9]/.test(key)) show(list[Number(key) - 1]?.id)
+      }
+    })
+    process.once('SIGTERM', quit)
+    process.once('SIGHUP', quit)
+    process.stdout.on('resize', () => {
+      painter.reset()
+      process.stdout.write('\u001b[2J')
+      draw()
+    })
+    refresh()
+    timers.push(setInterval(refresh, 1000))
+    // 動いているものがある間だけ、波と印を 1 秒に 12 回動かす。
+    timers.push(
+      setInterval(() => {
+        const isTyping = screen.steps.some(step => Date.now() - (step.doneAt ?? 0) < 3000)
+        if (screen.live !== null || isTyping || list.some(one => one.state === 'working')) draw()
+      }, 83),
+    )
+  })
+}
+
+const runCodex = (args: readonly string[]): Promise<number> => {
+  openSide([])
+
+  return new Promise(resolve => {
+    const child = spawn('codex', [...args], { stdio: 'inherit' })
+    child.on('error', error => {
+      console.error(`codex を開けませんでした: ${error.message}`)
+      resolve(1)
+    })
+    child.on('close', code => resolve(code ?? 1))
+  })
+}
+
+export const main = async (args: readonly string[]): Promise<number> => {
+  // codex へ渡す引数には手を付けない。
+  if (args[0] === 'codex') return runCodex(args.slice(1))
+  const o = parseArgs(args)
+  if (o.color !== '') setAccent(o.color)
+  const command = o.rest[0] ?? 'watch'
+  if (args.includes('--help') || args.includes('-h') || command === 'help') {
+    console.log(HELP)
+
+    return 0
+  }
+  if (command === 'side') return openSide(args.filter((_, i) => i !== args.indexOf('side')))
+  if (command === 'snapshot') {
+    const now = Date.now()
+    const list = new Collector().list(now, o.exclude).map(publicOf)
+    if (o.isJson) console.log(JSON.stringify(list))
+    else for (const one of list) console.log(`${one.name}\t${one.app}\t${one.state}\t${one.note}`)
+
+    return 0
+  }
+  if (command === 'watch') return watch(o)
+  console.error(`分からない指示です: ${path.basename(command)}\n\n${HELP}`)
+
+  return 1
+}

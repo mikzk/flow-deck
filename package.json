@@ -1,0 +1,14 @@
+{
+  "name": "flow-deck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": { "flow-deck": "plugin/cli/flow-deck.mjs" },
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "test": "node --test cli-tests/*.test.mjs",
+    "test:pane": "claude plugin test ./plugin",
+    "validate": "claude plugin validate ./plugin"
+  }
+}
