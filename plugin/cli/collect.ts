@@ -10,6 +10,7 @@ import type { Terminal } from '../types'
 import { clip } from '../hooks/domain/text'
 import { feed, newLog, noteOf } from './log'
 import type { App, Log } from './log'
+import { closedOf } from './screens'
 
 /** 一覧だけに使う会話は、後ろのこの分だけ読む。 */
 const TAIL = 512 * 1024
@@ -109,6 +110,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const bornAt = (id: string): number => Number.parseInt(id.replace(/-/g, '').slice(0, 12), 16)
 
 export class Collector {
+  /** 開いている Codex の画面の起動時刻。分からない間は undefined で、何も外さない。 */
+  screens: readonly number[] | undefined
   private readonly at: Homes
   private readonly feeds = new Map<string, Feed>()
   private readonly files = new Map<string, string>()
@@ -273,6 +276,7 @@ export class Collector {
     if (ids.length === 0) return []
     const names = this.codexNames()
     const out: Session[] = []
+    const threads: Parameters<typeof closedOf>[0][number][] = []
     for (const id of ids) {
       const file = this.codexFile(id)
       if (file === undefined) continue
@@ -284,6 +288,12 @@ export class Collector {
       const log = this.read('codex', file)
       if (log === undefined) continue
       const isIdle = log.live === null
+      try {
+        const openedAt = fs.statSync(path.join(this.at.codex, 'thread-writer-locks', `${id}.lock`)).mtimeMs
+        threads.push({ id, isIdle, openedAt, activeAt: log.at })
+      } catch {
+        continue // 見ている間に閉じた。
+      }
       out.push({
         id,
         app: 'codex',
@@ -296,8 +306,9 @@ export class Collector {
         startedAt: bornAt(id),
       })
     }
+    const closed = this.screens === undefined ? new Set<string>() : closedOf(threads, this.screens)
 
-    return out
+    return out.filter(one => !closed.has(one.id))
   }
 }
 
