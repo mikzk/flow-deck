@@ -33,11 +33,14 @@ export const flags: {
   isShown: boolean | undefined
   /** ターミナルの一覧が取れない時のわけ。 */
   problem: string | undefined
+  /** この会話の番号。一覧の中の自分を見分ける。 */
+  sessionId: string | undefined
 } = {
   paletteName: DEFAULT_PALETTE,
   maxScroll: 0,
   isShown: undefined,
   problem: undefined,
+  sessionId: undefined,
 }
 
 // ── 状態の控え ──

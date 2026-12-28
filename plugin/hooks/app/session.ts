@@ -76,7 +76,7 @@ export async function startSession($: EngineInterface): Promise<void> {
     const wait = beatEvery({
       isRunning: f.live !== null || f.agents.length > 0,
       isTyping: f.steps.some(step => now - (step.doneAt ?? 0) < TYPING_MS),
-      isOtherWorking: f.terminals.some(one => one.state === 'working'),
+      isOtherWorking: f.terminals.some(one => one.id !== flags.sessionId && one.state === 'working'),
     })
     if (now - drawnAt < wait - BEAT_MS / 2) return
     drawnAt = now

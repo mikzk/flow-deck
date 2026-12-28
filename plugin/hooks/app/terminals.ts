@@ -1,4 +1,4 @@
-// ほかのターミナルの一覧。mod の中からはプロセスの生死が分からないので、
+// ターミナルの一覧(自分を含む)。mod の中からはプロセスの生死が分からないので、
 // 単体の画面と同じ集め方(cli/)を短く 1 回動かして、結果だけをもらう。
 import type { EngineInterface } from 'claude-code'
 
@@ -13,8 +13,10 @@ export async function refreshTerminals($: EngineInterface): Promise<void> {
   if (isReading || flags.isShown === false) return
   isReading = true
   try {
+    // 自分も一覧に入れ、単体の画面と同じ見え方にする(どれが自分かは、会話の番号で分かる)。
+    flags.sessionId = await $.session.id()
     const ran = await $.process.run(
-      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'snapshot', '--json', '--exclude', await $.session.id()],
+      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'snapshot', '--json'],
       { timeoutMs: 10_000 },
     )
     if (ran.exitCode !== 0) throw new Error(ran.stderr)
@@ -34,7 +36,7 @@ export async function refreshBriefs($: EngineInterface): Promise<void> {
   isAsking = true
   try {
     await $.process.run(
-      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'brief', '--exclude', await $.session.id()],
+      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'brief'],
       { timeoutMs: 300_000 },
     )
   } catch {
