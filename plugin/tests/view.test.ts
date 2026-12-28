@@ -5,7 +5,7 @@ import type { Terminal } from '../types'
 import { BAND, DANGER, WARN, progressBar } from '../hooks/domain/color'
 import { flowLines } from '../hooks/domain/flow'
 import { tally, terminalLines } from '../hooks/domain/terminals'
-import { cells, shortName } from '../hooks/domain/text'
+import { cells, ownPart, shortName } from '../hooks/domain/text'
 import { composeScreen, limitOf, ownWords } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 
@@ -158,17 +158,15 @@ test('流れ:余りがあれば手前の節も新しい方から開き、ちょ�
   expect(flowLines(side, false, 40, 0, 20).map(line => line.rail)).toEqual(['●', '│', '│', '├─○', '│\u00a0│', '│\u00a0│', '│', '●', '│', '│'])
 })
 
-test('あなたの発言:届いた文と知らせを飛ばして最後に打った文を出し、帯は幅ちょうど', async () => {
-  const step = (prompt: string, at: number) => ({ id: prompt, prompt, answer: '', tools: [], at })
-  const live = (prompt: string) => ({ turnId: 't', prompt, actions: [], tools: [], startedAt: NOW })
-  const steps = [step('色を直して', NOW - 180_000), step('planより #1 をお願いします', NOW), step('計画から: 了解', NOW), step('<task-notification>x', NOW)]
-  expect(ownWords(steps, live('コード2より 終わりました'))).toEqual({ text: '色を直して', at: NOW - 180_000 })
-  expect(ownWords(steps, live('コードの色も直して'))?.text).toBe('コードの色も直して')
-  expect(ownWords([step('監査から: OK', 1)], null)).toBeUndefined()
-  // 名乗らない報告は SHA で見分ける。数字だけ・英単語だけでは外さない。
-  const isOwn = (prompt: string) => ownWords([step(prompt, 1)], null) !== undefined
-  expect([isOwn('#12 4f511ff3 通常 push 済'), isOwn('あなたは「コード」です。読んでください'), isOwn('優先割込み #12 改番')]).toEqual([false, false, false])
-  expect([isOwn('案件 1234567 を見て'), isOwn('defaced という語'), isOwn('コードの色を直して'), isOwn('コード2 はどう?')]).toEqual([true, true, true, true])
+test('あなたの発言:動いているターン、終わったターンの順に最後に打った文を出し、帯は幅ちょうど', async () => {
+  const step = (text: string | undefined, at: number) => ({
+    id: `${text}`, prompt: 'x', answer: '', tools: [], at: NOW, ...(text === undefined ? {} : { own: { text, at } }),
+  })
+  const steps = [step('古い文', 1), step('色を直して', NOW - 180_000), step(undefined, NOW)]
+  const live = { turnId: 't', prompt: '届いた文', actions: [], tools: [], startedAt: NOW }
+  expect(ownWords(steps, live)).toEqual({ text: '色を直して', at: NOW - 180_000 })
+  expect(ownWords(steps, { ...live, own: { text: '続けて', at: NOW } })?.text).toBe('続けて')
+  expect(ownWords([step(undefined, 1)], null)).toBeUndefined()
   for (const columns of [24, 50]) {
     const band = composeScreen({ ...EMPTY, steps }, columns, 40, NOW).rows.filter(row => row.runs[0]?.background === BAND.background)
     expect(band.length).toBe(1)
@@ -177,6 +175,19 @@ test('あなたの発言:届いた文と知らせを飛ばして最後に打っ�
   expect(textOf(composeScreen({ ...EMPTY, steps }, 50, 40, NOW).rows[2])).toBe(` 色を直して${' '.repeat(33)}3分前 |`)
   const long = composeScreen({ ...EMPTY, steps: [step('長い依頼'.repeat(40), NOW)] }, 50, 40, NOW).rows
   expect(long.filter(row => row.runs[0]?.background !== undefined).map(widthOf)).toEqual([50, 50])
+})
+
+test('人が打った部分:届いた文は空、入力の途中に差し込まれた報告は落とす', async () => {
+  for (const relayed of [
+    '計画から: 了解', 'planより #1 をお願いします', 'コード2より 終わりました', '<task-notification>x', 'あなたは「コード」です。読んで',
+    '優先割込み #12 改番', '#12 4f511ff3 通常 push 済', '監査 #12 4f511ff3 照合OK', '優先 #12 fb268dc7 は保留', '段2 作業場(4f511ff3 起点)',
+    '次4 draft #12 513e0887 check 成功', '独立監査担当。#12 を見て', 'コード2・見本はここ',
+  ]) expect(ownPart(relayed)).toBe('')
+  for (const typed of ['案件 1234567 を見て', 'defaced という語', 'コードの色を直して', 'コード2 はどう?', '#12 を先に見て']) {
+    expect(ownPart(typed)).toBe(typed)
+  }
+  expect(ownPart('いま何をしてるか確認して、#12 54115cce の check 成功')).toBe('いま何をしてるか確認して、')
+  expect(ownPart('止まってるの無駄だし、進めて監査 #12 7efc680d 照合OK')).toBe('止まってるの無駄だし、進めて')
 })
 
 test('進み具合の光:動いている間だけ走り、線の形と長さは変えない', async () => {

@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Live, Step } from '../../types'
-import { anchorOf, oneLine } from '../domain/text'
+import { anchorOf, oneLine, ownPart } from '../domain/text'
 import { getLive, setDecided, setGoal, setLive, setOpen, setScroll, setSteps } from '../store'
 import { rowOf } from './rows'
 import { tick } from './tick'
@@ -24,6 +24,7 @@ export async function startTurn(
     .slice(0, 1500)
   carried = ''
   const anchor = anchorOf(text)
+  const typed = ownPart(text)
   // 新しいターンが始まったら、最新を追う位置に戻す。
   await setScroll($, () => 0)
   await setLive($, () => ({
@@ -33,6 +34,7 @@ export async function startTurn(
     actions: [],
     tools: [],
     startedAt,
+    ...(typed === '' ? {} : { own: { text: typed.slice(0, 1500), at: startedAt } }),
   }))
 }
 
@@ -79,6 +81,7 @@ export async function completeTurn(
     answer: oneLine(answer).slice(0, 1500),
     tools: running?.tools ?? [],
     at,
+    ...(running?.own === undefined ? {} : { own: running.own }),
   }
   if (step.answer === '' && step.tools.length === 0) {
     // 何も返さないまま止まったターンは流れに載せず、依頼だけ次へ持ち越す。

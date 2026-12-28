@@ -185,8 +185,8 @@ test('会話からターンを起こす:言い直しは同じ依頼、返答と�
     42,
   )
   expect(found).toEqual([
-    { id: 'past-0', prompt: '最初の依頼 / 言い直し', anchor: '言い直し', answer: 'できました', tools: ['Bash', 'Read'], at: 42 },
-    { id: 'past-1', prompt: '次の依頼', anchor: '次の依頼', answer: '', tools: [], at: 42 },
+    { id: 'past-0', prompt: '最初の依頼 / 言い直し', anchor: '言い直し', answer: 'できました', tools: ['Bash', 'Read'], at: 42, own: { text: '言い直し', at: 42 } },
+    { id: 'past-1', prompt: '次の依頼', anchor: '次の依頼', answer: '', tools: [], at: 42, own: { text: '次の依頼', at: 42 } },
   ])
 })
 

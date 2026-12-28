@@ -10,8 +10,8 @@ export const PANE = 'flow-deck'
 
 const meter = atom({ plugin: 'flow-deck', key: 'meter' } as const, null, { shape: 'meter-1' })
 const goal = atom({ plugin: 'flow-deck', key: 'goal' } as const, '')
-const steps = atom({ plugin: 'flow-deck', key: 'steps' } as const, [], { shape: 'steps-1' })
-const live = atom({ plugin: 'flow-deck', key: 'live' } as const, null, { shape: 'live-1' })
+const steps = atom({ plugin: 'flow-deck', key: 'steps' } as const, [], { shape: 'steps-2' })
+const live = atom({ plugin: 'flow-deck', key: 'live' } as const, null, { shape: 'live-2' })
 const beatRef = { plugin: 'flow-deck', key: 'beat' } as const
 const beat = atom(beatRef, 0)
 const scroll = atom({ plugin: 'flow-deck', key: 'scroll' } as const, 0)
