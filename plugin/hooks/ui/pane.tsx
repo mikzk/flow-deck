@@ -1,9 +1,10 @@
 // ペイン。組み立ては domain/view が行い、ここは返ってきた行を塗るだけ。
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import { BAND, backgroundOf } from '../domain/color'
+import { BAND, backgroundOf, breathe, glide, tinted } from '../domain/color'
 import type { Run } from '../domain/color'
 import type { Target } from '../domain/flow'
+import { cells, elapsed } from '../domain/text'
 import { composeScreen } from '../domain/view'
 import { flags } from '../store'
 import type { Frame } from '../store'
@@ -11,6 +12,32 @@ import type { Frame } from '../store'
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 
 export type Actions = { jump: (target: Target) => void }
+
+type SpinnerInput = Extract<RenderInput, { component: 'Spinner' }>
+/** 動作中の行の、光の線の長さ。 */
+const SPINNER_LINE = 24
+
+/** 会話の下の「動作中」の行。右のペインの「いま」と同じ印・色・光の線にする。 */
+export function renderSpinner($: EngineInterface, e: SpinnerInput, startedAt: number, now: number): JSX.Element {
+  const { Box, Text } = $.ui.resolve(e)
+  const words = `${e.props.message ?? e.props.word}${e.props.suffix}`
+  const paint = (run: Run) => (
+    <Text bold={run.isBold} color={run.color} dimColor={run.isDim}>
+      {run.text}
+    </Text>
+  )
+
+  return (
+    <Box flexDirection="row" marginTop={1}>
+      <Text color={breathe(now, 0.35)}>●</Text>
+      <Text> </Text>
+      {tinted(words, now).map(paint)}
+      <Text>{' '.repeat(cells(words) < 28 ? 2 : 1)}</Text>
+      {glide(SPINNER_LINE, now).map(paint)}
+      <Text dimColor>{`  ${elapsed(Math.max(0, now - startedAt))}`}</Text>
+    </Box>
+  )
+}
 
 type MessageInput = Extract<RenderInput, { component: 'UserMessage' }>
 

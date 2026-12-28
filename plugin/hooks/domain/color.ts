@@ -121,6 +121,18 @@ export const sheen = (text: string, now: number): Run[] => {
   })
 }
 
+/** 差し色で塗った文字。左から右へのグラデーションの上を、白い光がゆっくり通る。 */
+export const tinted = (text: string, now: number): Run[] => {
+  const length = [...text].length
+  const center = ((now % SHEEN_MS) / SHEEN_MS) * (length + 24) - 12
+
+  return runsOf(text, i => {
+    const k = Math.round(Math.exp(-(((i - center) / 4) ** 2)) * 5) / 5
+
+    return { color: hexOf(blend(rgbAt(Math.round((i / Math.max(1, length - 1)) * 8) / 8), [255, 255, 255], k * 0.7)), isBold: true }
+  })
+}
+
 const GLIDE_MS = 3800
 /** 線の地の色。光が無い所は、ほとんど見えないくらいに沈める。 */
 const HAIRLINE: Rgb = [38, 43, 54]
