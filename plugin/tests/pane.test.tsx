@@ -103,7 +103,7 @@ test('描き直す間隔:自分が動いている間だけ速く、何も動い�
   const still = { isRunning: false, isTyping: false, isOtherWorking: false }
   expect(beatEvery({ ...still, isRunning: true })).toBe(50)
   expect(beatEvery({ ...still, isTyping: true })).toBe(50)
-  expect(beatEvery({ ...still, isOtherWorking: true })).toBe(250)
+  expect(beatEvery({ ...still, isOtherWorking: true })).toBe(83)
   expect(beatEvery(still)).toBe(1000)
 })
 
@@ -123,4 +123,23 @@ test('ほかの mod のペインが開いた後に、自分のペインを 1 回
   await openBehind(engine, 'cockpit')
   await openBehind(engine, 'another')
   expect(opened).toEqual(['flow-deck'])
+})
+
+test('会話の中:自分が打った発言だけ白い帯。伝言は本体の描き方のまま', async ($, on) => {
+  on('ui.render', { component: 'UserMessage' }, (engine, e) => {
+    const { Text } = engine.ui.resolve(e)
+
+    return <Text>本体の描き方</Text>
+  })
+  const row = (kind: 'composer' | 'peer') => ({
+    plugin: 'flow-deck', component: 'UserMessage', requestId: `row-${kind}`, surface: 'terminal',
+    props: { text: '直してください', origin: { kind }, isExpanded: false },
+  }) as const
+  const own = await $.ui.mount(row('composer'))
+  expect((await own.find({ type: 'Text' }))?.text).toBe('直してください')
+  expect((await own.find({ type: 'Box' }))?.props.backgroundColor).toBe('#e9ebf1')
+  await own.unmount()
+  const peer = await $.ui.mount(row('peer'))
+  expect((await peer.find({ type: 'Text' }))?.text).toBe('本体の描き方')
+  await peer.unmount()
 })

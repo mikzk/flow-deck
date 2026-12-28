@@ -6,6 +6,7 @@ export type Run = {
   color?: string
   isBold?: boolean
   isDim?: boolean
+  background?: string
 }
 
 type Rgb = readonly [number, number, number]
@@ -65,6 +66,9 @@ const rgbAt = (t: number): Rgb => {
 }
 /** グラデーションの `t`(0〜1)の色。 */
 export const gradientAt = (t: number): string => hexOf(rgbAt(t))
+
+/** 自分の発言の帯(白地に黒)。 */
+export const BAND = { background: '#e9ebf1', color: '#14161b' } as const
 
 export const WARN = '#f5b454'
 export const DANGER = '#f47174'
@@ -143,4 +147,31 @@ export const glide = (width: number, now: number): Run[] => {
 
     return { color: hexOf(blend(blend(HAIRLINE, rgbAt(hue), k), [255, 255, 255], Math.round(core * 8) / 8)) }
   })
+}
+
+const GLINT_MS = 1700
+/**
+ * 進み具合の線。`now` を渡すと(動いている間)、線の上を光が勢いよく走る。
+ * 終わった分は白く光り、残りの分は差し色で照らされる。`phase` は行ごとのずれ(ミリ秒)。
+ */
+export const progressBar = (filled: number, width: number, now?: number, phase = 0): Run[] => {
+  const at = (i: number): Rgb => rgbAt(i / Math.max(1, width - 1))
+  const t = now === undefined ? 0 : (((now - phase) % GLINT_MS) + GLINT_MS) % GLINT_MS / GLINT_MS
+  // 溜めてから一気に抜ける。
+  const head = -3 + (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2) * (width + 11)
+  const lightAt = (i: number): number => {
+    if (now === undefined) return 0
+    const behind = head - i
+
+    return Math.round(Math.exp(-((behind / (behind < 0 ? 1.2 : 4)) ** 2)) * 12) / 12
+  }
+
+  return [
+    ...runsOf('━'.repeat(filled), i => ({ color: hexOf(blend(at(i), [255, 255, 255], lightAt(i) * 0.85)) })),
+    ...(now === undefined
+      ? [{ text: '─'.repeat(width - filled), isDim: true }]
+      : runsOf('─'.repeat(width - filled), i => ({
+          color: hexOf(blend([74, 81, 96], at(filled + i), lightAt(filled + i))),
+        }))),
+  ]
 }

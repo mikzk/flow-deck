@@ -11,6 +11,10 @@ const paint = (run: Run): string => {
     codes.push(38, 2, ...[1, 3, 5].map(i => Number.parseInt(run.color!.slice(i, i + 2), 16)))
   }
 
+  if (run.background !== undefined) {
+    codes.push(48, 2, ...[1, 3, 5].map(i => Number.parseInt(run.background!.slice(i, i + 2), 16)))
+  }
+
   return codes.length === 0 ? run.text : `\u001b[${codes.join(';')}m${run.text}\u001b[0m`
 }
 

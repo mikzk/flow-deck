@@ -29,13 +29,12 @@ let hasOpened = false
 const paneOpen = () => ({ id: PANE, title: 'flow', backgroundColor: 'transparent' })
 
 /**
- * いま描き直すか。光が流れるのは自分が動いている間だけ、
- * ほかのターミナルだけが動いている間は印の明滅だけなのでゆっくり、
- * 何も動いていなければ 1 秒に 1 回(「何分前」のため)。
+ * いま描き直すか。自分が動いている間は速く、ほかのターミナルだけが動いている間は
+ * (本体の負荷を抑えて)1 秒に 12 回、何も動いていなければ 1 秒に 1 回(「何分前」のため)。
  */
 export const beatEvery = (
   state: { isRunning: boolean; isTyping: boolean; isOtherWorking: boolean },
-): number => (state.isRunning || state.isTyping ? BEAT_MS : state.isOtherWorking ? 250 : 1000)
+): number => (state.isRunning || state.isTyping ? BEAT_MS : state.isOtherWorking ? 83 : 1000)
 
 export async function startSession($: EngineInterface): Promise<void> {
   await $.command.register({

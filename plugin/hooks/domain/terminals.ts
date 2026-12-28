@@ -1,6 +1,6 @@
 // ほかのターミナルの行。1 つにつき 2 行(名前と状態・していること)、入りきらなければ 1 行に詰める。
 import type { Terminal } from '../../types'
-import { WARN, breathe, gradientAt, runsOf } from './color'
+import { WARN, breathe, progressBar } from './color'
 import type { Run } from './color'
 import { ago, cells, clip, elapsed } from './text'
 
@@ -34,14 +34,14 @@ const timeOf = (one: Terminal, now: number): string => {
 }
 
 /** 進み具合の線と「3/5」。仕事の数が分からなければ空。 */
-const progressOf = (one: Terminal, width: number): Run[] => {
+const progressOf = (one: Terminal, width: number, now: number, index: number): Run[] => {
   if (one.total === undefined || one.total <= 0) return []
   const done = Math.min(one.total, Math.max(0, one.done ?? 0))
   const filled = Math.round((done / one.total) * width)
 
   return [
-    ...runsOf('━'.repeat(filled), i => ({ color: gradientAt(i / Math.max(1, width - 1)) })),
-    { text: '─'.repeat(width - filled), isDim: true },
+    // 動いている行だけ光らせ、上から順に少しずつずらす。
+    ...progressBar(filled, width, one.state === 'working' ? now : undefined, index * 140),
     { text: `  ${done}/${one.total}`, isDim: true },
   ]
 }
@@ -83,7 +83,7 @@ export const terminalLines = (
     const work = one.job ?? one.note
     const note = one.state === 'waiting' ? `返事待ち: ${one.note || work}` : work
     const noteRun: Run = { text: note || '—', isDim: one.state === 'idle' }
-    const progress = progressOf(one, barWidth)
+    const progress = progressOf(one, barWidth, now, i)
     if (!isRoomy) {
       const count = progress.length === 0 ? [] : [{ text: `${one.done ?? 0}/${one.total}  `, isDim: true }]
       lines.push({ runs: [...head, ...count, noteRun], right: time, terminalId: one.id })
