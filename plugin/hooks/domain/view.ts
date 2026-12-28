@@ -2,13 +2,13 @@
 //   上  名前・コンテキスト量・使用制限(1 行)、ほかのターミナル、あなたの番、次の仕事
 //   中  流れ(ここだけスクロールする)
 //   下  いま
-import type { Live, Meter, Own, Step, Sub, Terminal } from '../../types'
-import { BAND, DANGER, WARN, gradientAt } from './color'
+import type { Live, Meter, Step, Sub, Terminal } from '../../types'
+import { DANGER, WARN, gradientAt } from './color'
 import type { Run } from './color'
 import { flowLines, footLines, windowOf } from './flow'
 import type { Line, Target } from './flow'
 import { tally, terminalLines } from './terminals'
-import { ago, cells, clip, formatTokens, modelName, wrapCells } from './text'
+import { ago, cells, clip, formatTokens, modelName } from './text'
 
 export type Press =
   | { kind: 'turn'; target: Target & { id: string } }
@@ -118,24 +118,6 @@ const rowOf = (line: Line): Row => {
   }
 }
 
-/** 人が最後に打った文と、その時刻。 */
-export const ownWords = (steps: readonly Step[], live: Live | null): Own | undefined =>
-  live?.own ?? steps.findLast(one => one.own !== undefined)?.own
-
-/** 自分の発言の白い帯。幅いっぱいに塗り、時刻を右端に入れる。 */
-const bandRows = (words: Own, columns: number, max: number, now: number): Row[] => {
-  const time = ago(Math.max(0, now - words.at))
-  const inside = columns - 2
-  const lines = wrapCells(words.text, inside - cells(time) - 2, max)
-
-  return lines.map((line, i) => {
-    const right = i === 0 ? time : ''
-    const gap = ' '.repeat(Math.max(0, inside - cells(line) - cells(right)))
-
-    return { runs: [{ text: ` ${line}`, ...BAND, isBold: true }, { text: `${gap}${right} `, ...BAND }] }
-  })
-}
-
 type Item = { name: string; text: string }
 
 /** 人が動かないと進まないもの。止まっている許可や質問を先に、返事の中の確認ごとを後に。 */
@@ -168,8 +150,6 @@ export const composeScreen = (
   const isTall = rows >= 34
   const text = columns - 3
   const head: Row[] = [headerRow(s, now), BLANK]
-  const words = ownWords(s.steps, s.live)
-  if (words !== undefined) head.push(...bandRows(words, columns, isTall ? 2 : 1, now), BLANK)
 
   // ほかのターミナル。計画の席から見るのが目的なので、目的や流れより上に置く。
   if (s.terminals.length > 0 || s.problem !== undefined) {

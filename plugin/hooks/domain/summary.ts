@@ -1,7 +1,7 @@
 // 要約と章の区切り直し:Haiku への指示文、渡す文の組み立て、返答の読み取り。
 // 途中から読み込んだ時に、会話からターンを起こす処理もここ。`$` は使わない。
 import type { Step } from '../../types'
-import { anchorOf, clip, oneLine, ownPart } from './text'
+import { anchorOf, clip, oneLine } from './text'
 
 // ── 要約 ──
 
@@ -174,7 +174,6 @@ export const turnsOf = (messages: readonly Message[], at: number): Step[] => {
         // 返答の前に言い直した発言は、同じ依頼の続き。
         open.prompt = `${open.prompt} / ${text}`.slice(0, 1500)
         open.anchor = anchorOf(text)
-        if (ownPart(text) !== '') open.own = { text: ownPart(text), at }
         continue
       }
       found.push({
@@ -184,7 +183,6 @@ export const turnsOf = (messages: readonly Message[], at: number): Step[] => {
         answer: '',
         tools: [],
         at,
-        ...(ownPart(text) === '' ? {} : { own: { text: ownPart(text), at } }),
       })
       continue
     }
