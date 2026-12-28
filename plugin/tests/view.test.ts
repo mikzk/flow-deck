@@ -2,11 +2,11 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Terminal } from '../types'
-import { DANGER, WARN } from '../hooks/domain/color'
+import { BAND, DANGER, WARN, progressBar } from '../hooks/domain/color'
 import { flowLines } from '../hooks/domain/flow'
 import { tally, terminalLines } from '../hooks/domain/terminals'
 import { cells, shortName } from '../hooks/domain/text'
-import { composeScreen, limitOf } from '../hooks/domain/view'
+import { composeScreen, limitOf, ownWords } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 
 const NOW = 10_000_000
@@ -156,4 +156,38 @@ test('流れ:余りがあれば手前の節も新しい方から開き、ちょ�
   // 途中の枝を開いても、本筋の線は切れない。
   const side = steps.map(step => ({ ...step, isSide: step.chapter === 'b' }))
   expect(flowLines(side, false, 40, 0, 20).map(line => line.rail)).toEqual(['●', '│', '│', '├─○', '│\u00a0│', '│\u00a0│', '│', '●', '│', '│'])
+})
+
+test('あなたの発言:届いた文と知らせを飛ばして最後に打った文を出し、帯は幅ちょうど', async () => {
+  const step = (prompt: string, at: number) => ({ id: prompt, prompt, answer: '', tools: [], at })
+  const live = (prompt: string) => ({ turnId: 't', prompt, actions: [], tools: [], startedAt: NOW })
+  const steps = [step('色を直して', NOW - 180_000), step('planより #1 をお願いします', NOW), step('計画から: 了解', NOW), step('<task-notification>x', NOW)]
+  expect(ownWords(steps, live('コード2より 終わりました'))).toEqual({ text: '色を直して', at: NOW - 180_000 })
+  expect(ownWords(steps, live('コードの色も直して'))?.text).toBe('コードの色も直して')
+  expect(ownWords([step('監査から: OK', 1)], null)).toBeUndefined()
+  // 名乗らない報告は SHA で見分ける。数字だけ・英単語だけでは外さない。
+  const isOwn = (prompt: string) => ownWords([step(prompt, 1)], null) !== undefined
+  expect([isOwn('#12 4f511ff3 通常 push 済'), isOwn('あなたは「コード」です。読んでください'), isOwn('優先割込み #12 改番')]).toEqual([false, false, false])
+  expect([isOwn('案件 1234567 を見て'), isOwn('defaced という語'), isOwn('コードの色を直して'), isOwn('コード2 はどう?')]).toEqual([true, true, true, true])
+  for (const columns of [24, 50]) {
+    const band = composeScreen({ ...EMPTY, steps }, columns, 40, NOW).rows.filter(row => row.runs[0]?.background === BAND.background)
+    expect(band.length).toBe(1)
+    expect(widthOf(band[0]!)).toBe(columns)
+  }
+  expect(textOf(composeScreen({ ...EMPTY, steps }, 50, 40, NOW).rows[2])).toBe(` 色を直して${' '.repeat(33)}3分前 |`)
+  const long = composeScreen({ ...EMPTY, steps: [step('長い依頼'.repeat(40), NOW)] }, 50, 40, NOW).rows
+  expect(long.filter(row => row.runs[0]?.background !== undefined).map(widthOf)).toEqual([50, 50])
+})
+
+test('進み具合の光:動いている間だけ走り、線の形と長さは変えない', async () => {
+  const text = (now?: number) => progressBar(4, 12, now).map(run => run.text).join('')
+  for (const now of [undefined, 0, 500, 850, 1200, 1699]) expect(text(now)).toBe('━━━━────────')
+  const look = (now?: number, phase = 0) => JSON.stringify(progressBar(4, 12, now, phase))
+  expect(look(700)).not.toBe(look(900))
+  expect(look(700)).toBe(look(700 + 1700))
+  expect(look(700)).toBe(look(840, 140))
+  const line = (state: Terminal['state'], now: number) =>
+    JSON.stringify(terminalLines([one('a', { state, since: 0, job: 'x', done: 1, total: 3 })], 50, 2, now)[0]?.runs.slice(2))
+  expect(line('idle', 700)).toBe(line('idle', 900))
+  expect(line('working', 700)).not.toBe(line('working', 900))
 })

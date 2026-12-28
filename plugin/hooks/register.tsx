@@ -8,7 +8,7 @@ import { clearFlow, completeTurn, noteToolCall, startTurn } from './app/turn'
 import type { Target } from './domain/flow'
 import { actionOf, toolName } from './domain/text'
 import { PANE, ensureHydrated, flags, frame, getBeat, setScroll } from './store'
-import { renderPane } from './ui/pane'
+import { renderOwnMessage, renderPane } from './ui/pane'
 
 function makeActions($: EngineInterface) {
   return {
@@ -68,9 +68,12 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // トランスクリプトの発言の行が描かれるたびに、その行の id を覚える(描き方は変えない)。
+  // トランスクリプトの発言の行が描かれるたびに、その行の id を覚える。
+  // 自分が端末で打った発言だけ白い帯で描き、伝言や知らせは本体の描き方のまま。
   on('ui.render', { component: 'UserMessage' }, ($, e, next) => {
     rememberRow(e.props.text, e.requestId)
+    const kind = e.props.origin.kind
+    if (e.surface === 'terminal' && (kind === 'composer' || kind === 'bridge')) return renderOwnMessage($, e)
 
     return next(e)
   })

@@ -1,7 +1,7 @@
 // ペイン。組み立ては domain/view が行い、ここは返ってきた行を塗るだけ。
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import { backgroundOf } from '../domain/color'
+import { BAND, backgroundOf } from '../domain/color'
 import type { Run } from '../domain/color'
 import type { Target } from '../domain/flow'
 import { composeScreen } from '../domain/view'
@@ -11,6 +11,21 @@ import type { Frame } from '../store'
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 
 export type Actions = { jump: (target: Target) => void }
+
+type MessageInput = Extract<RenderInput, { component: 'UserMessage' }>
+
+/** 会話の中の自分の発言を、白い帯で描く。 */
+export function renderOwnMessage($: EngineInterface, e: MessageInput): JSX.Element {
+  const { Box, Text } = $.ui.resolve(e)
+
+  return (
+    <Box backgroundColor={BAND.background} paddingX={1} marginTop={1} width="100%">
+      <Text bold color={BAND.color}>
+        {e.props.text}
+      </Text>
+    </Box>
+  )
+}
 
 export function renderPane(
   $: EngineInterface,
@@ -35,7 +50,7 @@ export function renderPane(
   )
   flags.maxScroll = made.maxScroll
   const paint = (run: Run) => (
-    <Text bold={run.isBold} color={run.color} dimColor={run.isDim} wrap="truncate-end">
+    <Text bold={run.isBold} color={run.color} backgroundColor={run.background} dimColor={run.isDim} wrap="truncate-end">
       {run.text.replace(/ /g, '\u00a0')}
     </Text>
   )
