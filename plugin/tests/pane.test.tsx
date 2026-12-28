@@ -1,0 +1,124 @@
+// ペインを mount して、描画が丸ごと落ちていないことを確かめる。
+import type { EngineInterface } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+import { beatEvery, openBehind } from '../hooks/app/session'
+
+const PANE = {
+  plugin: 'flow-deck',
+  component: 'Pane',
+  requestId: 'flow-deck',
+  props: {
+    title: 'flow',
+    isFocused: false,
+    bodyColumns: 48,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+test('何も無い時:流れの見出しと案内の文が出る', async $ => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^流れ$/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /ターン$/ }))?.text).toBe('0\u00a0ターン')
+  expect(await ui.find({ type: 'Text', text: /最初のターンが終わると/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('ターンが終わると流れに積まれ、走っている間は「いま」に出る', async ($, on) => {
+  // ここのフックがエンジンの代わりに答える。
+  mock.clock(on, { now: 1000 })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('tool.call', () => ({ result: {} }))
+
+  await $.turn.start({ turnId: 't1', text: 'ペインを分けてください' })
+  await $.tool.call({ tool: 'Bash', command: 'ls', description: '一覧を見る' })
+
+  const running = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const shown = (await running.findAll({ type: 'Text' })).map(text => text.text).join('')
+  expect(shown).toContain('1\u00a0ターン目')
+  expect(shown).toContain('ペインを分けてください')
+  expect(shown).toContain('Bash\u00a0一覧を見る')
+  await running.unmount()
+
+  await $.turn.complete({ turnId: 't1', answer: '分けました', durationMs: 10, isAborted: false, reason: 'answer' })
+  const done = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await done.find({ type: 'Text', text: /ターン$/ }))?.text).toBe('1\u00a0ターン')
+  // 要約が付くまでは、依頼文がそのまま見出しになる。押すとその発言へ飛ぶボタン。
+  expect(await done.find({ type: 'Button', key: 'turn:t1' })).toBeDefined()
+  await done.unmount()
+})
+
+const TERMINAL = { id: 'x', app: 'codex', name: '監査', state: 'working', since: 0, note: 'Shell npm test' }
+
+test('ほかのターミナル:集めた結果がペインに出る。自分は外すよう頼む', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const asked: string[][] = []
+  on('command.register', () => ({ value: { command: 'flow-deck' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'me' }))
+  on('process.run', (_, e) => {
+    asked.push([...e.argv])
+
+    return {
+      value: {
+        exitCode: 0, stdout: JSON.stringify([TERMINAL]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+      },
+    }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(3100)
+
+  expect(asked[0]?.slice(2)).toEqual(['snapshot', '--json', '--exclude', 'me'])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('')
+  expect(shown).toContain('動作中\u00a01')
+  expect(shown).toContain('監査')
+  expect(shown).toContain('Shell\u00a0npm\u00a0test')
+  await ui.unmount()
+})
+
+test('ほかのターミナル:集められない時は、空の一覧ではなくわけを出す', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  on('command.register', () => ({ value: { command: 'flow-deck' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 'me' }))
+  on('process.run', () => ({
+    value: { exitCode: 1, stdout: '', stderr: 'x', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(3100)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /一覧を読めません/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('描き直す間隔:自分が動いている間だけ速く、何も動いていなければ 1 秒', async () => {
+  const still = { isRunning: false, isTyping: false, isOtherWorking: false }
+  expect(beatEvery({ ...still, isRunning: true })).toBe(83)
+  expect(beatEvery({ ...still, isTyping: true })).toBe(83)
+  expect(beatEvery({ ...still, isOtherWorking: true })).toBe(250)
+  expect(beatEvery(still)).toBe(1000)
+})
+
+test('ほかの mod のペインが開いた後に、自分のペインを 1 回だけ開く', async () => {
+  const opened: string[] = []
+  const engine = {
+    ui: {
+      open: async (pane: { id: string }) => {
+        opened.push(pane.id)
+
+        return { isPlaced: true }
+      },
+    },
+  } as unknown as EngineInterface
+  await openBehind(engine, 'flow-deck')
+  expect(opened).toEqual([])
+  await openBehind(engine, 'cockpit')
+  await openBehind(engine, 'another')
+  expect(opened).toEqual(['flow-deck'])
+})

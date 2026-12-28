@@ -1,0 +1,10 @@
+{
+  "name": "flow-deck",
+  "version": "0.1.0",
+  "description": "会話の流れと、ほかのターミナル(Claude Code・Codex)がいま何をしているかを、チャットの横に 1 枚で出す。",
+  "license": "MIT",
+  "author": { "name": "mikzk", "url": "https://github.com/mikzk" },
+  "repository": "https://github.com/mikzk/flow-deck",
+  "keywords": ["ui", "pane", "codex", "session", "terminals"],
+  "types": "./types/index.d.ts"
+}
