@@ -15,7 +15,8 @@ after(() => fs.rmSync(process.env.FLOW_DECK_HOME, { recursive: true, force: true
 
 const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
 const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
-const { codexPaneOf, parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
+const { parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
+const { agentOf, codexPaneOf } = await import('../plugin/cli/herdr.ts')
 const { closedOf, isScreen, secondsOf } = await import('../plugin/cli/screens.ts')
 const { briefKey, briefOf, briefPrompt, parseBrief, refreshBriefs } = await import('../plugin/cli/brief.ts')
 const { claim, load, save } = await import('../plugin/cli/keep.ts')
@@ -290,6 +291,46 @@ test('Codex のペイン:題の名前で探し、切れた名前も当てる。1
   assert.equal(codexPaneOf(panes, ''), undefined)
 })
 
+test('Codex のペイン:許可待ちで題の頭に印が付いても、同じ会話と分かる', () => {
+  for (const mark of ['!', '.']) {
+    assert.equal(codexPaneOf([{ pane_id: '1', agent: 'codex', terminal_title_stripped: `[ ${mark} ] Action Required | 監査 | app` }], '監査'), '1')
+  }
+  assert.equal(codexPaneOf([{ pane_id: '1', agent: 'codex', terminal_title_stripped: '[ ! ] Action Required | app' }], '監査'), undefined)
+})
+
+test('herdr のペイン:会話の番号が分かればそれで、Codex は題でも探す。Claude Code は題では決めない', () => {
+  const agents = [
+    { pane_id: 'a', agent: 'codex', terminal_title_stripped: '計画 | app' },
+    { pane_id: 'b', agent: 'claude', terminal_title_stripped: '計画', agent_session: { value: 's1' } },
+    { pane_id: 'c', agent: 'codex', terminal_title_stripped: '別の名前 | app', agent_session: { value: 's2' } },
+  ]
+  assert.equal(agentOf(agents, 'claude', 's1', '計画')?.pane_id, 'b')
+  assert.equal(agentOf(agents, 'claude', 's9', '計画'), undefined)
+  assert.equal(agentOf(agents, 'codex', 's2', 'x')?.pane_id, 'c')
+  assert.equal(agentOf(agents, 'codex', 's9', '計画')?.pane_id, 'a')
+  assert.equal(agentOf(undefined, 'codex', 's2', 'x'), undefined)
+})
+
+test('集める:herdr が許可待ちと見た Codex は返事待ち。手が空いている時と、herdr の外では変えない', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const now = Date.now()
+  const [busy, idle] = [uuid7(now - 5000, '1'), uuid7(now - 4000, '2')]
+  home.codex(busy, {}, [...codexTurn(0, '調べて'), item(9, 'AgentMessage', { content: [{ text: '途中です。' }] })])
+  home.codex(idle, {}, [...codexTurn(0, 'x'), event(1, { type: 'task_complete', last_agent_message: 'はい。' })])
+  const collector = new Collector(home.at)
+  const states = () => collector.list(now).map(one => [one.state, one.paneId])
+  assert.deepEqual(states(), [['working', undefined], ['idle', undefined]])
+  const at = (id, pane_id, agent_status) => ({ agent: 'codex', pane_id, agent_status, agent_session: { value: id } })
+  collector.agents = [at(busy, 'p1', 'blocked'), at(idle, 'p2', 'blocked')]
+  assert.deepEqual(states(), [['waiting', 'p1'], ['idle', 'p2']])
+  const [one] = collector.list(now)
+  assert.deepEqual([one.note, one.since], ['許可か答えを待っています', T0 + 9000])
+  assert.equal(publicOf(one).paneId, 'p1')
+  collector.agents = [at(busy, 'p1', 'working')]
+  assert.equal(states()[0][0], 'working')
+})
+
 test('引数と、はじめに開くターミナル', () => {
   assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, exclude: '', rest: ['side'] })
   assert.equal(parseArgs(['--no-ai']).isAi, false)
@@ -358,6 +399,7 @@ test('仕事の一覧:済・中・待を読み、多くて 8 件。NOW が無い
   })
   const asks = text => parseBrief(`NOW: x\n${text}`).asks
   assert.deepEqual([asks(''), asks('ASK: なし'), asks('ASK: a\nASK: b\nASK: c')], [[], [], ['a', 'b']])
+  for (const none of ['∅', '-', '—', '(なし)', 'なし。', '無し', 'None', 'N/A', '特になし']) assert.deepEqual(asks(`ASK: ${none}`), [], none)
   const many = n => parseBrief(`NOW: x\n${'JOB: 済 | a\n'.repeat(n)}`).jobs.length
   assert.deepEqual([many(8), many(9)], [8, 8])
   assert.equal(parseBrief('分かりません'), undefined)
@@ -433,6 +475,7 @@ test('入口:知らない指示は 1、一覧は JSON、端末でなければ画
   assert.deepEqual([run('snapshot', '--json').stdout.trim(), run('snapshot', '--json').status], ['[]', 0])
   assert.equal(run('なにか').status, 1)
   assert.equal(run('watch').status, 1)
+  assert.deepEqual([run('jump').status, run('jump', 'w1:p1').status, run('jump', '--help me').status], [1, 1, 1])
   assert.match(run().stderr, /自動で分割できません/)
   assert.match(run('--help').stdout, /flow-deck side/)
 })

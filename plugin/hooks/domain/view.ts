@@ -12,7 +12,7 @@ import { ago, cells, clip, formatTokens, modelName } from './text'
 
 export type Press =
   | { kind: 'turn'; target: Target & { id: string } }
-  | { kind: 'terminal'; id: string }
+  | { kind: 'terminal'; id: string; paneId?: string }
 
 export type Row = { lead?: Run; runs: Run[]; right?: Run; press?: Press }
 
@@ -155,12 +155,19 @@ export const composeScreen = (
   if (s.terminals.length > 0 || s.problem !== undefined) {
     head.push(label('ターミナル', tally(s.terminals)))
     if (s.problem !== undefined) head.push({ runs: [{ text: s.problem, color: WARN }] })
+    const pressOf = (id: string | undefined): Press | undefined => {
+      const paneId = s.terminals.find(one => one.id === id)?.paneId
+      // 単体の画面では見る会話を切り替え、ペインでは飛ぶだけなので、場所の分からない行と自分は押せない。
+      const canPress = s.hasKeys === true || (paneId !== undefined && id !== s.selected)
+
+      return id !== undefined && canPress ? { kind: 'terminal', id, paneId } : undefined
+    }
     const budget = Math.max(2, Math.floor(rows * 0.42))
     for (const line of terminalLines(s.terminals, columns, budget, now, s.selected, s.hasKeys)) {
       head.push({
         runs: line.runs,
         right: line.right,
-        press: line.terminalId === undefined || !s.hasKeys ? undefined : { kind: 'terminal', id: line.terminalId },
+        press: pressOf(line.terminalId),
       })
     }
     head.push(BLANK)

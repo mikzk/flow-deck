@@ -57,17 +57,18 @@ export const parseBrief = (text: string): Brief | undefined => {
 
   const asks = [...text.matchAll(/^ASK:\s*(.+?)\s*$/gm)]
     .map(hit => clip(hit[1] ?? '', 40))
-    .filter(ask => !/^(?:なし|無し|none)$/i.test(ask))
+    // 「無い」を記号や言葉で書いてくることがある。
+    .filter(ask => !/^(?:(?:特に)?(?:なし|無し)|none|na)?$/i.test(ask.replace(/[^\p{L}\p{N}]/gu, '')))
     .slice(0, MAX_ASKS)
 
   return { now: clip(now, 60), jobs, asks }
 }
 
-/** 頼み直すきっかけ。ターンが始まった・終わった・追い書きが来た時に変わる(頭の 3 は、頼み方の版)。 */
+/** 頼み直すきっかけ。ターンが始まった・終わった・追い書きが来た時に変わる(頭の 4 は、頼み方と読み方の版)。 */
 export const briefKey = (log: Log, isIdle: boolean): string =>
   isIdle || log.live === null
-    ? `3:end:${log.live?.turnId ?? log.steps.at(-1)?.id ?? ''}`
-    : `3:run:${log.live.turnId}:${log.live.prompt.length}`
+    ? `4:end:${log.live?.turnId ?? log.steps.at(-1)?.id ?? ''}`
+    : `4:run:${log.live.turnId}:${log.live.prompt.length}`
 
 export const briefOf = (id: string): Kept | undefined => load<Kept>(`brief-${id}`)
 

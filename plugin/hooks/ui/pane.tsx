@@ -11,7 +11,7 @@ import type { Frame } from '../store'
 
 type PaneInput = Extract<RenderInput, { component: 'Pane' }>
 
-export type Actions = { jump: (target: Target) => void }
+export type Actions = { jump: (target: Target) => void; open: (paneId: string) => void }
 
 type SpinnerInput = Extract<RenderInput, { component: 'Spinner' }>
 /** 動作中の行の、光の線の長さ。 */
@@ -69,8 +69,12 @@ export function renderPane(
 
   return (
     <Box flexDirection="column">
-      {made.rows.map(row => {
+      {made.rows.map((row, i) => {
         const press = row.press
+        const paneId = press?.kind === 'terminal' ? press.paneId : undefined
+        // 1 つのターミナルは 2 行あるので、押せるのは名前の行だけにする。
+        const before = made.rows[i - 1]?.press
+        const isFirst = press?.kind !== 'terminal' || before?.kind !== 'terminal' || before.id !== press.id
 
         return (
           <Box
@@ -88,6 +92,16 @@ export function renderPane(
                   plain
                   onPress={() => {
                     actions.jump(press.target)
+                  }}
+                >
+                  {row.runs.map(paint)}
+                </Button>
+              ) : press?.kind === 'terminal' && paneId !== undefined && isFirst ? (
+                <Button
+                  key={`terminal:${press.id}`}
+                  plain
+                  onPress={() => {
+                    actions.open(paneId)
                   }}
                 >
                   {row.runs.map(paint)}

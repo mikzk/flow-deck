@@ -10,6 +10,8 @@ import type { Terminal } from '../types'
 import { clip, shortName } from '../hooks/domain/text'
 import { briefOf, isCurrent } from './brief'
 import type { Target } from './brief'
+import { agentOf } from './herdr'
+import type { Agent } from './herdr'
 import { feed, newLog, noteOf } from './log'
 import type { App, Log } from './log'
 import { closedOf } from './screens'
@@ -115,6 +117,8 @@ export const bornAt = (id: string): number => Number.parseInt(id.replace(/-/g, '
 export class Collector {
   /** 開いている Codex の画面の起動時刻。分からない間は undefined で、何も外さない。 */
   screens: readonly number[] | undefined
+  /** herdr が見ている AI。herdr の外では undefined。 */
+  agents: readonly Agent[] | undefined
   private readonly at: Homes
   private readonly feeds = new Map<string, Feed>()
   private readonly files = new Map<string, string>()
@@ -226,6 +230,7 @@ export class Collector {
         note: waitingFor !== '' ? waitingFor : one.status === 'shell' ? `裏で命令が動作中 · ${note}` : note,
         file: file ?? '',
         startedAt: Number(one.startedAt ?? 0),
+        paneId: agentOf(this.agents, 'claude', id, '')?.pane_id,
       })
     }
 
@@ -323,6 +328,9 @@ export class Collector {
       const log = this.read('codex', file)
       if (log === undefined) continue
       const isIdle = log.live === null
+      const agent = agentOf(this.agents, 'codex', id, names.get(id) ?? '')
+      // 許可待ちは記録に残らないので、herdr の見立てを使う。
+      const isBlocked = !isIdle && agent?.agent_status === 'blocked'
       try {
         const openedAt = fs.statSync(path.join(this.at.codex, 'thread-writer-locks', `${id}.lock`)).mtimeMs
         threads.push({ id, isIdle, openedAt, activeAt: log.at })
@@ -333,9 +341,10 @@ export class Collector {
         id,
         app: 'codex',
         name: clip(shortName(names.get(id) ?? 'Codex'), 60),
-        state: isIdle ? 'idle' : 'working',
-        since: log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
-        note: noteOf(log, isIdle),
+        state: isIdle ? 'idle' : isBlocked ? 'waiting' : 'working',
+        since: isBlocked ? log.at : log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
+        note: isBlocked ? '許可か答えを待っています' : noteOf(log, isIdle),
+        paneId: agent?.pane_id,
         percent: log.tokens !== undefined && log.window > 0 ? (log.tokens / log.window) * 100 : undefined,
         limits: log.limits,
         file,
@@ -351,6 +360,7 @@ export class Collector {
 /** 外へ渡す形(ファイルの場所などは落とす)。 */
 export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
+  ...(one.paneId === undefined ? {} : { paneId: one.paneId }),
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
   ...(one.limits === undefined ? {} : { limits: one.limits }),
   ...(one.request === undefined ? {} : { request: one.request }),

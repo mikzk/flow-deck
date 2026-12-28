@@ -71,6 +71,8 @@ export type Terminal = {
   since: number
   /** いましていること。手が空いている時は、最後の返事の頭。 */
   note: string
+  /** herdr のペイン。分かる時だけ、そこへ飛べる。 */
+  paneId?: string
   percent?: number
   /** いまの依頼(手が空いていれば最後の依頼)の文。 */
   request?: string
