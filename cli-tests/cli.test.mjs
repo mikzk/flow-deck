@@ -501,3 +501,19 @@ test('入口:知らない指示は 1、一覧は JSON、端末でなければ画
   assert.match(run().stderr, /自動で分割できません/)
   assert.match(run('--help').stdout, /flow-deck side/)
 })
+
+test('待ちの再判定に長い返事の結論と、空きになった直後の最終応答を渡す', () => {
+  const log = read('claude', [user(0, '再監査'), says(1, [{ type: 'text', text: '途中'.repeat(300) + '照合完了' }]), ended(2),
+    user(3, '追加確認'), says(4, [{ type: 'text', text: '追加指摘なし' }])])
+  const prompt = briefPrompt(log, true)
+  assert.match(prompt, /照合完了/)
+  assert.match(prompt, /追加確認[\s\S]*追加指摘なし/)
+  assert.doesNotMatch(prompt, /いま動いている依頼/)
+  assert.notEqual(briefKey(log, true).split(':')[0], '4')
+})
+
+test('同名の待ちは最新の判定だけを使い、同じPRの別作業は残す', () => {
+  const text = 'NOW: 再監査\nJOB: 済 | #42 再監査\nJOB: 待 | #42 再監査\nJOB: 待 | #42 記録\nJOB: 待 | #42 記録'
+  assert.deepEqual(parseBrief(text).jobs.filter(j => j.state === 'waiting').map(j => j.name), ['#42 記録'])
+  assert.equal(parseBrief('NOW: 再確認\nJOB: 待 | 再確認\nJOB: 済 | 再確認').jobs[0].state, 'waiting')
+})
