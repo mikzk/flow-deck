@@ -122,6 +122,14 @@ const plainLines = (text: string): string[] =>
 /** 返事の頭の 200 字ほど(流れの説明に使う)。 */
 export const gist = (text: string): string => plainLines(text).join(' ').slice(0, 200)
 
+/** 作業一覧には、長い返事でも末尾の結論を残す。 */
+export const briefAnswer = (text: string): string => {
+  const chars = Array.from(plainLines(text).join(' '))
+  if (chars.length <= 300) return chars.join('')
+
+  return chars.slice(0, 160).join('') + '…' + chars.slice(-139).join('')
+}
+
 /** 返事の頭の 1 文(一覧に使う)。 */
 export const headline = (text: string): string => {
   const line = plainLines(text)[0] ?? ''
