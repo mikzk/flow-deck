@@ -155,3 +155,22 @@ export const elapsed = (ms: number): string => {
 
   return hours < 1 ? clock(ms) : `${hours}:${clock(ms - hours * 3_600_000).padStart(5, '0')}`
 }
+
+const RELAYED =
+  /^\s*(?:<|Another Claude session|(?:独立)?(?:計画|コード|監査|plan|code|audit)\s?[0-9０-９]*\s?(?:から|より|担当|・|本番)|藤波さん|あなたは.{0,12}(?:計画|コード|監査)|優先割込|担当確定)/i
+const hasSha = (text: string): boolean =>
+  (text.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some(word => /[a-f]/.test(word) && /[0-9]/.test(word))
+
+/**
+ * 1 通の文のうち、人が打った部分。ほかのターミナルから届いた文なら空。
+ * Codex の記録では届いた文も人の文と同じ形なので、書き出し(「計画から」など)と、報告に付く SHA で見分ける。
+ * 打っている途中の入力欄に報告が差し込まれて 1 通になることがあるので、その時は手前の、人が打った分だけを取る。
+ */
+export const ownPart = (text: string): string => {
+  const line = oneLine(text)
+  if (RELAYED.test(line)) return ''
+  if (!hasSha(line)) return line
+  const typed = (/^(.*?)(?:(?:監査|優先|コード[0-9０-９]*)\s*)?#\d+/.exec(line)?.[1] ?? '').trim()
+
+  return [...typed].length >= 10 && !hasSha(typed) ? typed : ''
+}

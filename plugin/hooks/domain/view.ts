@@ -2,7 +2,7 @@
 //   上  名前・コンテキスト量・使用制限(1 行)、ほかのターミナル、あなたの番、次の仕事
 //   中  流れ(ここだけスクロールする)
 //   下  いま
-import type { Live, Meter, Step, Sub, Terminal } from '../../types'
+import type { Live, Meter, Own, Step, Sub, Terminal } from '../../types'
 import { BAND, DANGER, WARN, gradientAt } from './color'
 import type { Run } from './color'
 import { flowLines, footLines, windowOf } from './flow'
@@ -118,24 +118,12 @@ const rowOf = (line: Line): Row => {
   }
 }
 
-/**
- * 人が打った文ではないか。Codex の記録では、ほかのターミナルから送られた文も人の文と同じ形なので、
- * 書き出し(「計画から」「planより」「あなたは「コード」です」など)と、報告に付く SHA で見分ける。
- */
-const isRelayed = (prompt: string): boolean =>
-  /^\s*(?:<|Another Claude session|(?:計画|コード|監査|plan|code|audit)\s?[0-9０-９]*\s?(?:から|より|担当)|あなたは.{0,12}(?:計画|コード|監査)|優先割込|担当確定)/i.test(prompt) ||
-  (prompt.match(/\b[0-9a-f]{7,40}\b/g) ?? []).some(word => /[a-f]/.test(word) && /[0-9]/.test(word))
-
-/** 人が最後に打った文。`at` はその時刻(終わったターンは、返事が終わった時刻)。 */
-export const ownWords = (steps: readonly Step[], live: Live | null): { text: string; at: number } | undefined => {
-  if (live !== null && live.prompt !== '' && !isRelayed(live.prompt)) return { text: live.prompt, at: live.startedAt }
-  const step = steps.findLast(one => one.prompt !== '' && !isRelayed(one.prompt))
-
-  return step === undefined ? undefined : { text: step.prompt, at: step.at }
-}
+/** 人が最後に打った文と、その時刻。 */
+export const ownWords = (steps: readonly Step[], live: Live | null): Own | undefined =>
+  live?.own ?? steps.findLast(one => one.own !== undefined)?.own
 
 /** 自分の発言の白い帯。幅いっぱいに塗り、時刻を右端に入れる。 */
-const bandRows = (words: { text: string; at: number }, columns: number, max: number, now: number): Row[] => {
+const bandRows = (words: Own, columns: number, max: number, now: number): Row[] => {
   const time = ago(Math.max(0, now - words.at))
   const inside = columns - 2
   const lines = wrapCells(words.text, inside - cells(time) - 2, max)
