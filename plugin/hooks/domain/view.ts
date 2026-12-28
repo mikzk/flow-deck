@@ -1,5 +1,5 @@
 // 画面 1 枚の組み立て。Claude Code のペインと単体の画面は、ここが返す行を塗るだけ。
-//   上  名前・コンテキスト量・使用制限(1 行)、ほかのターミナル、目的、決まったこと・残っていること
+//   上  名前・コンテキスト量・使用制限(1 行)、ほかのターミナル、あなたの番、次の仕事
 //   中  流れ(ここだけスクロールする)
 //   下  いま
 import type { Live, Meter, Step, Sub, Terminal } from '../../types'
@@ -8,7 +8,7 @@ import type { Run } from './color'
 import { flowLines, footLines, windowOf } from './flow'
 import type { Line, Target } from './flow'
 import { tally, terminalLines } from './terminals'
-import { cells, clip, formatTokens, modelName, wrapCells } from './text'
+import { cells, clip, formatTokens, modelName } from './text'
 
 export type Press =
   | { kind: 'turn'; target: Target & { id: string } }
@@ -18,12 +18,9 @@ export type Row = { lead?: Run; runs: Run[]; right?: Run; press?: Press }
 
 export type Screen = {
   meter: Meter | null
-  goal: string
   steps: readonly Step[]
   live: Live | null
   agents: readonly Sub[]
-  decided: readonly string[]
-  open: readonly string[]
   terminals: readonly Terminal[]
   scroll: number
   /** いちばん上に出す名前(単体の画面で開いているターミナル)。 */
@@ -121,6 +118,28 @@ const rowOf = (line: Line): Row => {
   }
 }
 
+type Item = { name: string; text: string }
+
+/** 人が動かないと進まないもの。止まっている許可や質問を先に、返事の中の確認ごとを後に。 */
+export const turnsOf = (list: readonly Terminal[]): Item[] => [
+  ...list.filter(one => one.state === 'waiting').map(one => ({ name: one.name, text: one.note || '返事を待っています' })),
+  ...list.flatMap(one => (one.asks ?? []).map(text => ({ name: one.name, text }))),
+]
+
+/** 「印 名前  中身」の行。`max` 件を超えた分は出さない(件数は見出しにある)。 */
+const itemRows = (items: readonly Item[], max: number, mark: Run): Row[] => {
+  const shown = items.slice(0, max)
+  const width = Math.min(14, Math.max(...shown.map(one => cells(one.name))))
+
+  return shown.map(one => {
+    const name = clip(one.name, width)
+
+    return {
+      runs: [mark, { text: `${name}${' '.repeat(width - cells(name))}  `, isDim: true }, { text: one.text }],
+    }
+  })
+}
+
 /** `columns` × `rows` ちょうどの画面。`maxScroll` は流れをさかのぼれる行数。 */
 export const composeScreen = (
   s: Screen,
@@ -147,22 +166,14 @@ export const composeScreen = (
     head.push(BLANK)
   }
 
-  if (s.goal !== '') {
-    head.push(label('目的'))
-    for (const line of wrapCells(s.goal, columns, isTall ? 2 : 1)) head.push({ runs: [{ text: line, isBold: true }] })
-    head.push(BLANK)
+  const turns = turnsOf(s.terminals)
+  if (turns.length > 0) {
+    head.push(label('あなたの番', String(turns.length)), ...itemRows(turns, isTall ? 4 : 2, { text: '◆ ', color: WARN }), BLANK)
   }
-  const decided = s.decided.slice(0, isTall ? 2 : 1)
-  const open = s.open.slice(0, isTall ? 2 : 1)
-  if (decided.length > 0) {
-    head.push(label('決まったこと'))
-    for (const item of decided) head.push({ runs: [{ text: '✓ ', color: gradientAt(0) }, { text: item }] })
+  const queue = s.terminals.flatMap(one => (one.queue ?? []).map(text => ({ name: one.name, text })))
+  if (queue.length > 0) {
+    head.push(label('次の仕事', String(queue.length)), ...itemRows(queue, isTall ? 4 : 1, { text: '· ', isDim: true }), BLANK)
   }
-  if (open.length > 0) {
-    head.push(label('残っていること'))
-    for (const item of open) head.push({ runs: [{ text: '· ', isDim: true }, { text: item }] })
-  }
-  if (decided.length + open.length > 0) head.push(BLANK)
 
   const isRunning = s.live !== null
   head.push(label('流れ', isRunning ? `${s.steps.length + 1} ターン目` : `${s.steps.length} ターン`))

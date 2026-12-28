@@ -78,6 +78,10 @@ export type Terminal = {
   done?: number
   total?: number
   waiting?: number
+  /** まだ始めていない仕事の名前。 */
+  queue?: string[]
+  /** 人の判断・確認を待っていること。 */
+  asks?: string[]
   /** Codex の使用制限。同じアカウントで共通なので、いちばん新しい記録(at)を使う。 */
   limits?: { at: number; windows: Limit[] }
 }

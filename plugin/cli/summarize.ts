@@ -16,6 +16,8 @@ import type { App } from './log'
 /** 開いた時に、さかのぼって要約するターンの数。それより前は依頼文のまま出す。 */
 const BACKFILL = 5
 const TIMEOUT_MS = 90_000
+/** 要約を頼む時の、空の作業フォルダの名前の頭。 */
+export const ASK_DIR = 'flow-deck-ask-'
 const CODEX_MODEL = 'gpt-6-luna'
 
 export type Ask = (system: string, prompt: string) => Promise<string>
@@ -34,7 +36,7 @@ const run = (command: string, args: string[], input: string, cwd: string): Promi
   })
 
 export const askerOf = (app: App): Ask => async (system, prompt) => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-deck-'))
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), ASK_DIR))
   try {
     if (app === 'claude') {
       return await run(

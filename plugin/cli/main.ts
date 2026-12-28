@@ -22,7 +22,7 @@ const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様�
   flow-deck snapshot        一覧を 1 回だけ出す(--json で JSON)
 
   --focus <名前>   はじめに開くターミナル(既定は「計画」か plan。無ければいちばん古いもの)
-  --no-ai          仕事の一覧・見出し・目的・決まったことの要約を頼まない(頼むと利用枠を使う)
+  --no-ai          仕事の一覧・あなたの番・流れの見出しの要約を頼まない(頼むと利用枠を使う)
   --color <名前>   差し色: ${Object.keys(ACCENTS).join(' / ')}
 
   画面の中では  1-9 切り替え  ↑↓・ホイール 流れをさかのぼる  q 終了`
@@ -173,7 +173,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
   const screenOf = (): Screen => {
     const one = list.find(each => each.id === openId)
     const base: Screen = {
-      meter: null, goal: '', steps: [], live: null, agents: [], decided: [], open: [],
+      meter: null, steps: [], live: null, agents: [],
       terminals: list, scroll, selected: openId, hasKeys: true, problem,
       hint: '1-9 切替  ↑↓ 流れ  q 終了',
     }
@@ -186,21 +186,16 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     }
     const log = feed.log
     let steps = log.steps.map(step => plain(step, one.name))
-    let digest: Pick<Screen, 'goal' | 'decided' | 'open'> = { goal: '', decided: [], open: [] }
     if (o.isAi) {
       const ai = summarizers.get(one.id) ?? new Summarizer(askerOf(one.app), one.id)
       summarizers.set(one.id, ai)
       void ai.work(log.steps)
       steps = ai.apply(log.steps, one.name)
-      digest = ai
     }
 
     return {
       ...base,
       title: one.name,
-      goal: digest.goal,
-      decided: digest.decided,
-      open: digest.open,
       steps,
       live: one.state === 'idle' ? null : log.live,
       meter: {

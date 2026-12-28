@@ -166,6 +166,7 @@ test('集める:Claude Code の状態。shell は空き、waiting は返事待�
   home.claude(ID(4), { pid, file: 4, name: 'd', status: 'busy', startedAt: 4 }, [user(0, '依頼')])
   home.claude(ID(5), { pid: 2 ** 30, file: 5, name: '落ちた', status: 'busy' }, lines)
   home.claude(ID(6), { pid, file: 6, name: '裏方', status: 'busy', kind: 'print' }, lines)
+  home.claude(ID(8), { pid, file: 8, name: '要約', status: 'busy', cwd: 'C:\\Temp\\flow-deck-ask-x1' }, lines)
   home.put(path.join(home.at.claude, 'sessions', '7.abc.key'), '読んではいけない')
   const list = new Collector(home.at).list(T0)
   assert.deepEqual(list.map(one => [one.name, one.state, one.note]), [
@@ -342,13 +343,16 @@ test('要約:頼むのは直近 5 つまで。失敗したら 1 分は頼まず�
   assert.deepEqual(bad.apply(steps.slice(0, 1), '名前').map(one => [one.title, one.summary, one.chapter]), [['依頼 0', '返事です。続き', '名前']])
 })
 
-const ANSWER = 'NOW: 見本の作成\nJOB: 済 | 計画の確認\nJOB: 中 | 見本の作成\nJOB: 待 | 屋号の調査\nJOB: 何か | 読めない行'
+const ANSWER = 'NOW: 見本の作成\nJOB: 済 | 計画の確認\nJOB: 中 | 見本の作成\nJOB: 待 | 屋号の調査\nJOB: 何か | 読めない行\nASK: 案 A か B を選ぶ'
 
 test('仕事の一覧:済・中・待を読み、多くて 8 件。NOW が無い返事は使わない', () => {
   assert.deepEqual(parseBrief(ANSWER), {
     now: '見本の作成',
     jobs: [{ state: 'done', name: '計画の確認' }, { state: 'doing', name: '見本の作成' }, { state: 'waiting', name: '屋号の調査' }],
+    asks: ['案 A か B を選ぶ'],
   })
+  const asks = text => parseBrief(`NOW: x\n${text}`).asks
+  assert.deepEqual([asks(''), asks('ASK: なし'), asks('ASK: a\nASK: b\nASK: c')], [[], [], ['a', 'b']])
   const many = n => parseBrief(`NOW: x\n${'JOB: 済 | a\n'.repeat(n)}`).jobs.length
   assert.deepEqual([many(8), many(9)], [8, 8])
   assert.equal(parseBrief('分かりません'), undefined)

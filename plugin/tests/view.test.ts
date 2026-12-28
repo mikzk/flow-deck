@@ -21,7 +21,7 @@ const LIST = [
 const textOf = (row: { runs: { text: string }[]; right?: { text: string } } | undefined) =>
   `${row?.runs.map(run => run.text).join('')}|${row?.right?.text ?? ''}`
 const EMPTY: Screen = {
-  meter: null, goal: '', steps: [], live: null, agents: [], decided: [], open: [], terminals: [], scroll: 0,
+  meter: null, steps: [], live: null, agents: [], terminals: [], scroll: 0,
 }
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
@@ -86,8 +86,8 @@ test('画面:どの大きさでも行の数と幅を守る', async () => {
     title: `見出し ${i}`, summary: 'とても長い説明の文がここに入ります。'.repeat(4), chapter: `章 ${Math.floor(i / 5)}`, isSide: i % 10 > 4,
   }))
   const full: Screen = {
-    ...EMPTY, steps, goal: '目的の文'.repeat(20), decided: ['a'.repeat(90), 'b', 'c'], open: ['d', 'e'],
-    terminals: Array.from({ length: 9 }, (_, i) => one(`とても長い名前のターミナル ${i}`, { note: '長い説明'.repeat(20) })),
+    ...EMPTY, steps,
+    terminals: Array.from({ length: 9 }, (_, i) => one(`とても長い名前のターミナル ${i}`, { note: '長い説明'.repeat(20), asks: ['長い確認ごと'.repeat(9)], queue: ['長い仕事'.repeat(9), 'b'] })),
     live: { turnId: 't', prompt: '長い依頼'.repeat(20), actions: ['Bash '.repeat(30)], tools: [], startedAt: 0 },
     meter: { model: 'claude-opus-4-5', tokens: 190_000, window: 200_000, percent: 95 }, hint: 'q 終了',
   }
@@ -98,6 +98,25 @@ test('画面:どの大きさでも行の数と幅を守る', async () => {
       for (const row of made.rows) expect(widthOf(row)).toBeLessThanOrEqual(columns)
     }
   }
+})
+
+test('あなたの番と次の仕事:止まっている許可を先に。無い欄は見出しごと出さない', async () => {
+  const list = [
+    one('監査', { asks: ['見本を見て OK か返す'] }),
+    one('コード2', { state: 'waiting', note: 'コマンドの許可', queue: ['通知先の変更', '屋号の調査'] }),
+  ]
+  const shown = (terminals: Terminal[], rows = 40) =>
+    composeScreen({ ...EMPTY, terminals }, 50, rows, NOW).rows.map(textOf).filter(text => /^(あなたの番|次の仕事|◆ |· )/.test(text))
+      .filter(text => !/\d:\d\d$/.test(text))
+  expect(shown(list)).toEqual([
+    'あなたの番|2', '◆ コード2  コマンドの許可|', '◆ 監査     見本を見て OK か返す|',
+    '次の仕事|2', '· コード2  通知先の変更|', '· コード2  屋号の調査|',
+  ])
+  expect(shown([one('コード')])).toEqual([])
+  const many = [one('a', { asks: ['1', '2', '3', '4', '5'] })]
+  expect(shown(many).length).toBe(5)
+  expect(shown(many, 33).length).toBe(3)
+  expect(shown(many)[0]).toBe('あなたの番|5')
 })
 
 test('いちばん上:1 行だけで、70% を超えると注意、90% から危険の色。大きさが分からなければ量を出す', async () => {
