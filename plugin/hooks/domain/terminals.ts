@@ -1,4 +1,5 @@
-// ほかのターミナルの行。1 つにつき 2 行(名前と状態・していること)、入りきらなければ 1 行に詰める。
+// ほかのターミナルの行。1 つにつき 2 行(名前と状態・していること)。入りきらなければ 1 行に詰め、
+// 動いているものだけ、入る分を 2 行のまま残す(背の低い画面でも、光る線が見えるように)。
 import type { Terminal } from '../../types'
 import { WARN, breathe, progressBar } from './color'
 import type { Run } from './color'
@@ -65,6 +66,8 @@ export const terminalLines = (
   // 名前の幅をそろえて、線の頭を縦に並べる。
   const nameWidth = Math.min(14, Math.max(...shown.map(one => cells(one.name))))
   const barWidth = columns >= 44 ? 12 : 6
+  let spare = rows - shown.length - (fits ? 0 : 1)
+  const wide = new Set(shown.filter(one => isRoomy || (one.state === 'working' && spare-- > 0)))
   const lines: TerminalLine[] = []
   shown.forEach((one, i) => {
     const key = hasKeys ? (i < 9 ? `${i + 1} ` : '  ') : ''
@@ -84,7 +87,7 @@ export const terminalLines = (
     const note = one.state === 'waiting' ? `返事待ち: ${one.note || work}` : work
     const noteRun: Run = { text: note || '—', isDim: one.state === 'idle' }
     const progress = progressOf(one, barWidth, now, i)
-    if (!isRoomy) {
+    if (!wide.has(one)) {
       lines.push({ runs: [...head, noteRun], right: time, terminalId: one.id })
 
       return
