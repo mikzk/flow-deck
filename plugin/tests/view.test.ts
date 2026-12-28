@@ -54,17 +54,33 @@ test('依頼の状態:終われば線がいっぱいで「済」、名前がま�
   expect(lines({})[0]).toBe('○ a  Claude|3分前')
 })
 
-test('ターミナル:行がちょうど足りれば 2 行、1 行でも足りなければ詰め、それも入らなければ「ほか」', async () => {
+test('ターミナル:行がちょうど足りれば 2 行、1 行でも足りなければ動いているもの以外を詰め、それも入らなければ「ほか」', async () => {
   expect(terminalLines(LIST, 44, 6, NOW).length).toBe(6)
   expect(terminalLines(LIST, 44, 5, NOW).map(textOf)).toEqual([
-    '● コード   考え中|4:12',
+    '● コード   Claude|4:12',
+    '  考え中|',
     '○ 監査     終わりました。|3分前',
     '◆ コード2  返事待ち: 許可の確認|3:00',
   ])
+  expect(terminalLines(LIST, 44, 3, NOW).map(textOf)[0]).toBe('● コード   考え中|4:12')
   expect(textOf(terminalLines([one('a', { job: '仕事' })], 44, 1, NOW)[0])).toBe('○ a  仕事|3分前')
   expect(terminalLines(LIST, 44, 3, NOW).length).toBe(3)
   expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  考え中|4:12', '  ほか 2|'])
   expect(terminalLines([], 44, 6, NOW)).toEqual([])
+})
+
+test('ターミナル:詰めた一覧でも、動いているものは入る分だけ線を出す', async () => {
+  const busy = (name: string) => one(name, { state: 'working', since: 0, job: `${name}の仕事` })
+  const list = [busy('a'), one('b', { job: '済んだ仕事' }), busy('c')]
+  expect(terminalLines(list, 50, 5, NOW).map(textOf)).toEqual([
+    '● a  ────────────  作業中|', '  aの仕事|', '○ b  済んだ仕事|3分前', '● c  ────────────  作業中|', '  cの仕事|',
+  ])
+  // 1 行分しか余らなければ、上のものだけ。
+  expect(terminalLines(list, 50, 4, NOW).map(textOf)).toEqual([
+    '● a  ────────────  作業中|', '  aの仕事|', '○ b  済んだ仕事|3分前', '● c  cの仕事|',
+  ])
+  expect(terminalLines(list, 50, 3, NOW).length).toBe(3)
+  expect(terminalLines(list, 50, 2, NOW).map(textOf)).toEqual(['● a  aの仕事|', '  ほか 2|'])
 })
 
 test('ターミナル:時刻が分からない時は何も書かない。数字キーは画面で切り替えられる時だけ', async () => {
