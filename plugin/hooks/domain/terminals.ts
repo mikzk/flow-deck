@@ -33,16 +33,16 @@ const timeOf = (one: Terminal, now: number): string => {
   return one.state === 'idle' ? ago(ms) : elapsed(ms)
 }
 
-/** 進み具合の線と「3/5」。仕事の数が分からなければ空。 */
+const STATE = { working: '作業中', waiting: '返事待ち', idle: '済' } as const
+
+/** いまの依頼 1 つの状態。終われば線がいっぱいになる。途中の割合は記録から分からないので出さない。 */
 const progressOf = (one: Terminal, width: number, now: number, index: number): Run[] => {
-  if (one.total === undefined || one.total <= 0) return []
-  const done = Math.min(one.total, Math.max(0, one.done ?? 0))
-  const filled = Math.round((done / one.total) * width)
+  if (one.job === undefined && one.request === undefined) return []
 
   return [
     // 動いている行だけ光らせ、上から順に少しずつずらす。
-    ...progressBar(filled, width, one.state === 'working' ? now : undefined, index * 140),
-    { text: `  ${done}/${one.total}`, isDim: true },
+    ...progressBar(one.state === 'idle' ? width : 0, width, one.state === 'working' ? now : undefined, index * 140),
+    { text: `  ${STATE[one.state]}`, isDim: true },
   ]
 }
 
@@ -80,13 +80,16 @@ export const terminalLines = (
       isDim: one.state !== 'waiting',
       color: one.state === 'waiting' ? WARN : undefined,
     }
-    const work = one.job ?? one.note
+    const work = one.job ?? (one.state === 'idle' ? one.note : (one.request ?? one.note))
     const note = one.state === 'waiting' ? `返事待ち: ${one.note || work}` : work
     const noteRun: Run = { text: note || '—', isDim: one.state === 'idle' }
+    // 動いている間は、依頼の名前の後ろに、いま使っている道具を添える。
+    const action: Run[] = one.state === 'working' && one.note !== '' && one.note !== work
+      ? [{ text: `  ${one.note}`, isDim: true }]
+      : []
     const progress = progressOf(one, barWidth, now, i)
     if (!isRoomy) {
-      const count = progress.length === 0 ? [] : [{ text: `${one.done ?? 0}/${one.total}  `, isDim: true }]
-      lines.push({ runs: [...head, ...count, noteRun], right: time, terminalId: one.id })
+      lines.push({ runs: [...head, noteRun, ...action], right: time, terminalId: one.id })
 
       return
     }
@@ -96,7 +99,7 @@ export const terminalLines = (
       terminalId: one.id,
     })
     lines.push({
-      runs: [{ text: ' '.repeat(2 + cells(key)) }, noteRun],
+      runs: [{ text: ' '.repeat(2 + cells(key)) }, noteRun, ...action],
       right: (one.waiting ?? 0) > 0 ? { text: `待ち ${one.waiting}`, color: WARN } : undefined,
       terminalId: one.id,
     })

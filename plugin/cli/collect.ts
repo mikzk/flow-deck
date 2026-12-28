@@ -8,7 +8,7 @@ import path from 'node:path'
 
 import type { Terminal } from '../types'
 import { clip, shortName } from '../hooks/domain/text'
-import { briefOf } from './brief'
+import { briefOf, isCurrent } from './brief'
 import type { Target } from './brief'
 import { feed, newLog, noteOf } from './log'
 import type { App, Log } from './log'
@@ -143,15 +143,19 @@ export class Collector {
     const live = new Set(found.map(one => one.file))
     for (const file of this.feeds.keys()) if (!live.has(file)) this.feeds.delete(file)
 
-    return found.map(one => {
+    return found.map(bare => {
+      if (bare.file === '') return bare
+      const { log } = this.feedOf(bare.app, bare.file, false)
+      const request = clip(log.live?.prompt || log.steps.at(-1)?.prompt || log.lastPrompt, 160)
+      const one = request === '' ? bare : { ...bare, request }
       const brief = briefOf(one.id)
       if (brief === undefined || brief.now === '') return one
-      const count = (state: string) => brief.jobs.filter(job => job.state === state).length
+      const queue = brief.jobs.filter(job => job.state === 'waiting').map(job => job.name)
+      // 新しい依頼が来たら、前の依頼の名前と確認ごとは出さない。
+      const isFresh = isCurrent(brief, log)
 
       return {
-        ...one, job: brief.now, done: count('done'), total: brief.jobs.length, waiting: count('waiting'),
-        queue: brief.jobs.filter(job => job.state === 'waiting').map(job => job.name),
-        asks: brief.asks ?? [],
+        ...one, ...(isFresh ? { job: brief.now } : {}), waiting: queue.length, queue, asks: isFresh ? (brief.asks ?? []) : [],
       }
     })
   }
@@ -349,5 +353,7 @@ export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
   ...(one.limits === undefined ? {} : { limits: one.limits }),
-  ...(one.job === undefined ? {} : { job: one.job, done: one.done, total: one.total, waiting: one.waiting, queue: one.queue, asks: one.asks }),
+  ...(one.request === undefined ? {} : { request: one.request }),
+  ...(one.job === undefined ? {} : { job: one.job }),
+  ...(one.queue === undefined ? {} : { waiting: one.waiting, queue: one.queue, asks: one.asks }),
 })

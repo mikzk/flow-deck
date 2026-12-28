@@ -19,7 +19,7 @@ const MAX_ASKS = 2
 export const BRIEF_SYSTEM = [
   'あなたは進行管理の記録係です。1 つのターミナルへの依頼と返事を古い順に渡すので、仕事の一覧にします。',
   '出力は次の行だけです。',
-  'NOW: いましている仕事(体言止め・16 字以内)。手が空いていれば、最後に終えた仕事の名前。「仕事の完了」「確認中」「手空き」のような、何の仕事か分からない言葉にしない。',
+  'NOW: いちばん新しい依頼 1 つの名前(体言止め・16 字以内)。動いていれば「いま動いている依頼」、手が空いていれば「これまで」の最後の依頼。「仕事の完了」「確認中」「手空き」のような、何の仕事か分からない言葉にしない。',
   'JOB: 済 | 仕事の名前',
   'JOB: 中 | 仕事の名前',
   'JOB: 待 | 仕事の名前',
@@ -63,13 +63,21 @@ export const parseBrief = (text: string): Brief | undefined => {
   return { now: clip(now, 60), jobs, asks }
 }
 
-/** 頼み直すきっかけ。ターンが始まった・終わった・追い書きが来た時に変わる(頭の 2 は、頼み方の版)。 */
+/** 頼み直すきっかけ。ターンが始まった・終わった・追い書きが来た時に変わる(頭の 3 は、頼み方の版)。 */
 export const briefKey = (log: Log, isIdle: boolean): string =>
   isIdle || log.live === null
-    ? `2:end:${log.live?.turnId ?? log.steps.at(-1)?.id ?? ''}`
-    : `2:run:${log.live.turnId}:${log.live.prompt.length}`
+    ? `3:end:${log.live?.turnId ?? log.steps.at(-1)?.id ?? ''}`
+    : `3:run:${log.live.turnId}:${log.live.prompt.length}`
 
-export const briefOf = (id: string): Brief | undefined => load<Kept>(`brief-${id}`)
+export const briefOf = (id: string): Kept | undefined => load<Kept>(`brief-${id}`)
+
+/** その控えが、いまの(手が空いていれば最後の)依頼を読んで作ったものか。 */
+export const isCurrent = (kept: Kept, log: Log): boolean => {
+  const turn = log.live?.turnId ?? log.steps.at(-1)?.id ?? ''
+
+  // 依頼の頭が読んだ範囲より前にある時は、見分けられないので控えを使う。
+  return turn.startsWith('joined-') || kept.key.split(':')[2] === turn
+}
 
 export type Target = { id: string; isIdle: boolean; tail: Log; whole: () => Log; ask: Ask }
 
