@@ -1,4 +1,4 @@
-// 色と動き。動くのは「いま」の波・動いている印・いまの見出しの光だけで、ほかは止めておく。
+// 色と動き。動くのは「いま」の光・動いている印・いまの見出しの光だけで、ほかは止めておく。
 // `$` は使わない(Claude Code のペインと、単体の画面の両方から使う)。
 
 export type Run = {
@@ -117,45 +117,30 @@ export const sheen = (text: string, now: number): Run[] => {
   })
 }
 
-const DOTS = [
-  [0x01, 0x02, 0x04, 0x40],
-  [0x08, 0x10, 0x20, 0x80],
-] as const
+const GLIDE_MS = 3800
+/** 線の地の色。光が無い所は、ほとんど見えないくらいに沈める。 */
+const HAIRLINE: Rgb = [38, 43, 54]
+
 /**
- * 細い波の線。点字の点(1 文字が横 2・縦 4)で描くので、棒の波形より滑らかに見える。
- * `rows` 行を使って上下に振れる(1 行で 4 段、2 行で 8 段)。両端は振れを抑え、色も地に溶かす。
+ * 1 本の線の上を、光が左から右へすっと流れる。
+ * 文字の形は変えず色の濃淡だけで動かすので、1 桁より細かくなめらかに見える。
+ * 前は短く、後ろは長く尾を引き、端で静かに消えてから次が来る。
  */
-export const ripple = (width: number, now: number, rows = 2): Run[][] => {
-  const cellsAcross = Math.max(0, width)
-  const across = Math.max(1, cellsAcross * 2 - 1)
-  const top = rows * 4 - 1
-  const t = now / 1000
-  const bits = Array.from({ length: rows }, () => new Array<number>(cellsAcross).fill(0))
-  const levelAt = (x: number): number => {
-    const swell = Math.sin((Math.PI * Math.min(across, Math.max(0, x))) / across) ** 0.6
-    const y = Math.sin(x * 0.19 - t * 2.4) * 0.72 + Math.sin(x * 0.083 - t * 1.3) * 0.28
+export const glide = (width: number, now: number): Run[] => {
+  const tail = Math.max(8, width * 0.42)
+  const t = (now % GLIDE_MS) / GLIDE_MS
+  // ゆっくり出て、中ほどで伸び、ゆっくり抜ける。
+  const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
+  const head = -4 + eased * (width + tail + 8)
 
-    return Math.min(top, Math.max(0, Math.round(((1 - y * swell) * top) / 2)))
-  }
-  for (let x = 0; x < cellsAcross * 2; x++) {
-    // 隣の点と縦に離れたら、間を埋めて線をつなぐ。
-    const here = levelAt(x)
-    const next = x === cellsAcross * 2 - 1 ? here : levelAt(x + 1)
-    const [from, to] = next > here + 1 ? [here, next - 1] : next < here - 1 ? [next + 1, here] : [here, here]
-    for (let level = from; level <= to; level++) {
-      const line = bits[Math.floor(level / 4)]!
-      const cell = Math.floor(x / 2)
-      line[cell] = (line[cell] ?? 0) | (DOTS[x % 2 === 0 ? 0 : 1][level % 4] ?? 0)
-    }
-  }
+  return runsOf('─'.repeat(Math.max(0, width)), i => {
+    const behind = head - i
+    const light = behind < 0 ? Math.exp(-((behind / 1.6) ** 2)) : Math.exp(-((behind / tail) ** 2) * 4)
+    const core = Math.exp(-((behind / 2.2) ** 2)) * 0.55
+    // 24 段に丸めて、描く要素を増やさない。
+    const k = Math.round(light * 24) / 24
+    const hue = Math.round((width <= 1 ? 0 : i / (width - 1)) * 16) / 16
 
-  return bits.map(line =>
-    runsOf(line.map(bit => String.fromCodePoint(0x2800 + bit)).join(''), i => {
-      // 色は 16 段に丸めて、要素を増やさない。
-      const step = Math.round((width <= 1 ? 0 : i / (width - 1)) * 16) / 16
-      const edge = Math.min(1, Math.min(step, 1 - step) * 4 + 0.25)
-
-      return { color: hexOf(blend([44, 50, 62], rgbAt(step), edge)) }
-    }),
-  )
+    return { color: hexOf(blend(blend(HAIRLINE, rgbAt(hue), k), [255, 255, 255], Math.round(core * 8) / 8)) }
+  })
 }

@@ -292,12 +292,15 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
       timers.push(setInterval(askBriefs, 5000))
     }
     timers.push(setInterval(refresh, 1000))
-    // 動いているものがある間だけ、波と印を 1 秒に 12 回動かす。
+    // 開いている会話が動いている間だけ 1 秒に 24 回、ほかだけが動いている間は印の明滅だけなので 4 回。
+    let beat = 0
     timers.push(
       setInterval(() => {
         const isTyping = screen.steps.some(step => Date.now() - (step.doneAt ?? 0) < 3000)
-        if (screen.live !== null || isTyping || list.some(one => one.state === 'working')) draw()
-      }, 83),
+        beat++
+        const isSlow = beat % 6 === 0 && list.some(one => one.state === 'working')
+        if (screen.live !== null || isTyping || isSlow) draw()
+      }, 42),
     )
   })
 }

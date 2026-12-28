@@ -99,8 +99,8 @@ test('ほかのターミナル:集められない時は、空の一覧ではな�
 
 test('描き直す間隔:自分が動いている間だけ速く、何も動いていなければ 1 秒', async () => {
   const still = { isRunning: false, isTyping: false, isOtherWorking: false }
-  expect(beatEvery({ ...still, isRunning: true })).toBe(83)
-  expect(beatEvery({ ...still, isTyping: true })).toBe(83)
+  expect(beatEvery({ ...still, isRunning: true })).toBe(50)
+  expect(beatEvery({ ...still, isTyping: true })).toBe(50)
   expect(beatEvery({ ...still, isOtherWorking: true })).toBe(250)
   expect(beatEvery(still)).toBe(1000)
 })

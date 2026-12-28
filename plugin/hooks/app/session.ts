@@ -12,8 +12,8 @@ import { tick } from './tick'
 const TICK_MS = 2000
 const TERMINALS_MS = 3000
 const BRIEFS_MS = 10_000
-/** 動いているものがある間の、描き直す間隔(1 秒に 12 回)。 */
-const BEAT_MS = 83
+/** 自分が動いている間の、描き直す間隔(1 秒に 20 回)。 */
+const BEAT_MS = 50
 /**
  * セッションの開始から、自分のペインを開くまでの待ち。
  * ほかの mod がこの間にペインを開けば、その直後に開く(`openBehind`)。
@@ -29,7 +29,7 @@ let hasOpened = false
 const paneOpen = () => ({ id: PANE, title: 'flow', backgroundColor: 'transparent' })
 
 /**
- * いま描き直すか。波が動くのは自分が動いている間だけ、
+ * いま描き直すか。光が流れるのは自分が動いている間だけ、
  * ほかのターミナルだけが動いている間は印の明滅だけなのでゆっくり、
  * 何も動いていなければ 1 秒に 1 回(「何分前」のため)。
  */
@@ -68,7 +68,7 @@ export async function startSession($: EngineInterface): Promise<void> {
   let drawnAt = 0
   $.clock.every(BEAT_MS, () => {
     count++
-    // 約 0.5 秒ごとに、自分のタブが表に出ているかを見る。
+    // 約 0.3 秒ごとに、自分のタブが表に出ているかを見る。
     if (count % 6 === 0) void lookShown($).catch(() => undefined)
     if (flags.isShown === false || isBeating) return
     const now = Date.now()

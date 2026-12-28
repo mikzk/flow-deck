@@ -1,7 +1,7 @@
 // 流れの行の組み立て:ターンの並び → 章 → 描く行(本筋の節と、寄り道の枝)。
 // 下の「いま」の行、流れの窓の切り出し、飛ぶ先の行探しもここ。`$` は使わない。
 import type { Live, Step, Sub } from '../../types'
-import { breathe, gradientAt, ripple, sheen } from './color'
+import { breathe, gradientAt, glide, sheen } from './color'
 import type { Run } from './color'
 import { cells, clip, elapsed, wrapCells } from './text'
 
@@ -207,13 +207,12 @@ const linesOf = (
   return all
 }
 
-/** 下の「いま」: 走っているターンと、その直近のツール呼び出し、サブエージェント、波。 */
+/** 下の「いま」: 走っているターンと、その直近のツール呼び出し、サブエージェント、流れる光。 */
 export const footLines = (
   running: Live | null,
   subs: readonly Sub[],
   text: number,
   now: number,
-  waveRows = 2,
 ): Line[] => {
   const foot: Line[] = []
   const rail = { rail: '│', railColor: gradientAt(0.35) }
@@ -244,9 +243,7 @@ export const footLines = (
     }
   }
   if (running !== null) {
-    ripple(text, now, waveRows).forEach((runs, i) => {
-      foot.push({ rail: i === waveRows - 1 ? '╰' : '│', railColor: rail.railColor, runs })
-    })
+    foot.push({ rail: '╰', railColor: rail.railColor, runs: glide(text, now) })
   }
 
   return foot
