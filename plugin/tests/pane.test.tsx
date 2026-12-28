@@ -40,7 +40,7 @@ test('ターンが終わると流れに積まれ、走っている間は「い�
   const shown = (await running.findAll({ type: 'Text' })).map(text => text.text).join('')
   expect(shown).toContain('1\u00a0ターン目')
   expect(shown).toContain('ペインを分けてください')
-  expect(shown).toContain('Bash\u00a0一覧を見る')
+  expect(shown).not.toContain('一覧を見る')
   await running.unmount()
 
   await $.turn.complete({ turnId: 't1', answer: '分けました', durationMs: 10, isAborted: false, reason: 'answer' })
@@ -79,7 +79,7 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
   expect(shown).toContain('動作中\u00a01\u00a0·\u00a0空き\u00a01')
   expect((await ui.find({ type: 'Text', text: /^\u00a0計画/ }))?.props.bold).toBe(true)
   expect(shown).toContain('監査')
-  expect(shown).toContain('Shell\u00a0npm\u00a0test')
+  expect(shown).not.toContain('npm')
   await ui.unmount()
 })
 
@@ -125,7 +125,7 @@ test('ほかの mod のペインが開いた後に、自分のペインを 1 回
   expect(opened).toEqual(['flow-deck'])
 })
 
-test('会話の中:自分が打った発言だけ白い帯。伝言は本体の描き方のまま', async ($, on) => {
+test('会話の中:自分が打った発言も伝言も、本体の描き方のまま', async ($, on) => {
   on('ui.render', { component: 'UserMessage' }, (engine, e) => {
     const { Text } = engine.ui.resolve(e)
 
@@ -136,8 +136,7 @@ test('会話の中:自分が打った発言だけ白い帯。伝言は本体の�
     props: { text: '直してください', origin: { kind }, isExpanded: false },
   }) as const
   const own = await $.ui.mount(row('composer'))
-  expect((await own.find({ type: 'Text' }))?.text).toBe('直してください')
-  expect((await own.find({ type: 'Box' }))?.props.backgroundColor).toBe('#e9ebf1')
+  expect((await own.find({ type: 'Text' }))?.text).toBe('本体の描き方')
   await own.unmount()
   const peer = await $.ui.mount(row('peer'))
   expect((await peer.find({ type: 'Text' }))?.text).toBe('本体の描き方')

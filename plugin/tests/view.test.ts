@@ -26,19 +26,19 @@ const EMPTY: Screen = {
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
 
-test('ターミナル:1 つ 2 行で、名前・進み具合の線・経過と、仕事・待ちの数を出す', async () => {
+test('ターミナル:1 つ 2 行で、いまの依頼 1 つの状態・名前・経過と、待ちの数を出す', async () => {
   const list = [
-    one('コード', { state: 'working', since: NOW - 252_000, note: 'Bash x', job: '最終確認の見本', done: 3, total: 4, waiting: 1 }),
+    one('コード', { state: 'working', since: NOW - 252_000, note: 'Bash x', job: '最終確認の見本', request: '見本を作って', waiting: 1 }),
     one('監査', { app: 'codex' }),
-    one('コード2', { state: 'waiting', note: '許可の確認', job: '架電リスト', done: 0, total: 2, waiting: 0 }),
+    one('コード2', { state: 'waiting', note: '許可の確認', job: '架電リスト', waiting: 0 }),
   ]
   const lines = terminalLines(list, 50, 10, NOW)
   expect(lines.map(textOf)).toEqual([
-    '● コード   ━━━━━━━━━───  3/4|4:12',
+    '● コード   ────────────  作業中|4:12',
     '  最終確認の見本|待ち 1',
     '○ 監査     Codex|3分前',
     '  終わりました。|',
-    '◆ コード2  ────────────  0/2|3:00',
+    '◆ コード2  ────────────  返事待ち|3:00',
     '  返事待ち: 許可の確認|',
   ])
   expect(lines[4]?.runs[0]?.color).toBe(WARN)
@@ -46,24 +46,24 @@ test('ターミナル:1 つ 2 行で、名前・進み具合の線・経過と�
   expect(tally([])).toBe('')
 })
 
-test('進み具合:全部終わればいっぱい、仕事が 0 件なら線を出さない、数がおかしくても幅を守る', async () => {
-  const bar = (done: number, total: number) =>
-    textOf(terminalLines([one('a', { job: 'x', done, total })], 50, 2, NOW)[0])
-  expect(bar(5, 5)).toBe('○ a  ━━━━━━━━━━━━  5/5|3分前')
-  expect(bar(9, 5)).toBe('○ a  ━━━━━━━━━━━━  5/5|3分前')
-  expect(bar(0, 0)).toBe('○ a  Claude|3分前')
+test('依頼の状態:終われば線がいっぱいで「済」、名前がまだなら依頼の文を出し、依頼が無ければ線も出さない', async () => {
+  const lines = (more: Partial<Terminal>) => terminalLines([one('a', more)], 50, 2, NOW).map(textOf)
+  expect(lines({ job: '見本の作成' })).toEqual(['○ a  ━━━━━━━━━━━━  済|3分前', '  見本の作成|'])
+  expect(lines({ request: '見本を作って' })).toEqual(['○ a  ━━━━━━━━━━━━  済|3分前', '  終わりました。|'])
+  expect(lines({ state: 'working', request: '見本を作って', note: '見本を作って' })).toEqual(['● a  ────────────  作業中|3:00', '  見本を作って|'])
+  expect(lines({})[0]).toBe('○ a  Claude|3分前')
 })
 
 test('ターミナル:行がちょうど足りれば 2 行、1 行でも足りなければ詰め、それも入らなければ「ほか」', async () => {
   expect(terminalLines(LIST, 44, 6, NOW).length).toBe(6)
   expect(terminalLines(LIST, 44, 5, NOW).map(textOf)).toEqual([
-    '● コード   Bash 関連テストを流す|4:12',
+    '● コード   考え中|4:12',
     '○ 監査     終わりました。|3分前',
     '◆ コード2  返事待ち: 許可の確認|3:00',
   ])
-  expect(textOf(terminalLines([one('a', { job: '仕事', done: 1, total: 3 })], 44, 1, NOW)[0])).toBe('○ a  1/3  仕事|3分前')
+  expect(textOf(terminalLines([one('a', { job: '仕事' })], 44, 1, NOW)[0])).toBe('○ a  仕事|3分前')
   expect(terminalLines(LIST, 44, 3, NOW).length).toBe(3)
-  expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  Bash 関連テストを流す|4:12', '  ほか 2|'])
+  expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  考え中|4:12', '  ほか 2|'])
   expect(terminalLines([], 44, 6, NOW)).toEqual([])
 })
 
@@ -198,7 +198,7 @@ test('進み具合の光:動いている間だけ走り、線の形と長さは�
   expect(look(700)).toBe(look(700 + 1700))
   expect(look(700)).toBe(look(840, 140))
   const line = (state: Terminal['state'], now: number) =>
-    JSON.stringify(terminalLines([one('a', { state, since: 0, job: 'x', done: 1, total: 3 })], 50, 2, now)[0]?.runs.slice(2))
+    JSON.stringify(terminalLines([one('a', { state, since: 0, job: 'x' })], 50, 2, now)[0]?.runs.slice(2))
   expect(line('idle', 700)).toBe(line('idle', 900))
   expect(line('working', 700)).not.toBe(line('working', 900))
 })

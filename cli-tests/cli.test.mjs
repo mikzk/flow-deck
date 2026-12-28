@@ -401,6 +401,26 @@ test('仕事の一覧:変わった時だけ頼み、続けては頼まず、失�
   assert.match(briefPrompt(log, true, briefOf(id)), /済 \| 計画の確認[\s\S]*手が空いている/)
 })
 
+test('仕事の一覧:新しい依頼が来たら、前の依頼の名前と「あなたの番」を出さない。待ちの仕事は残す', async t => {
+  const home = makeHome()
+  t.after(home.done)
+  const id = ID(78)
+  const first = [user(0, '前の依頼'), says(1, [{ type: 'text', text: '返事' }]), ended(2)]
+  const show = (status, lines) => {
+    home.claude(id, { pid: process.pid, file: 1, name: 'a', status }, lines)
+
+    return new Collector(home.at).list(T0)[0]
+  }
+  const before = show('idle', first)
+  assert.deepEqual([before.job, before.request], [undefined, '前の依頼'])
+  const log = read('claude', first)
+  await refreshBriefs([{ id, isIdle: true, tail: log, whole: () => log, ask: async () => ANSWER }])
+  const named = show('idle', first)
+  assert.deepEqual([named.job, named.asks, named.queue], ['見本の作成', ['案 A か B を選ぶ'], ['屋号の調査']])
+  const next = show('busy', [...first, user(10, '次の依頼')])
+  assert.deepEqual([next.job, next.request, next.asks, next.queue], [undefined, '次の依頼', [], ['屋号の調査']])
+})
+
 test('控え:頼んでいる印は 1 つだけ取れ、落ちて残った印は 4 分で外れる', () => {
   const release = claim('t')
   assert.ok(release)
