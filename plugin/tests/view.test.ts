@@ -3,9 +3,10 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Terminal } from '../types'
 import { DANGER, WARN } from '../hooks/domain/color'
+import { flowLines } from '../hooks/domain/flow'
 import { tally, terminalLines } from '../hooks/domain/terminals'
 import { cells, shortName } from '../hooks/domain/text'
-import { composeScreen } from '../hooks/domain/view'
+import { composeScreen, limitOf } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 
 const NOW = 10_000_000
@@ -20,7 +21,7 @@ const LIST = [
 const textOf = (row: { runs: { text: string }[]; right?: { text: string } } | undefined) =>
   `${row?.runs.map(run => run.text).join('')}|${row?.right?.text ?? ''}`
 const EMPTY: Screen = {
-  meter: null, goal: '', steps: [], live: null, agents: [], decided: [], open: [], terminals: [], scroll: 0,
+  meter: null, steps: [], live: null, agents: [], terminals: [], scroll: 0,
 }
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
@@ -85,8 +86,8 @@ test('画面:どの大きさでも行の数と幅を守る', async () => {
     title: `見出し ${i}`, summary: 'とても長い説明の文がここに入ります。'.repeat(4), chapter: `章 ${Math.floor(i / 5)}`, isSide: i % 10 > 4,
   }))
   const full: Screen = {
-    ...EMPTY, steps, goal: '目的の文'.repeat(20), decided: ['a'.repeat(90), 'b', 'c'], open: ['d', 'e'],
-    terminals: Array.from({ length: 9 }, (_, i) => one(`とても長い名前のターミナル ${i}`, { note: '長い説明'.repeat(20) })),
+    ...EMPTY, steps,
+    terminals: Array.from({ length: 9 }, (_, i) => one(`とても長い名前のターミナル ${i}`, { note: '長い説明'.repeat(20), asks: ['長い確認ごと'.repeat(9)], queue: ['長い仕事'.repeat(9), 'b'] })),
     live: { turnId: 't', prompt: '長い依頼'.repeat(20), actions: ['Bash '.repeat(30)], tools: [], startedAt: 0 },
     meter: { model: 'claude-opus-4-5', tokens: 190_000, window: 200_000, percent: 95 }, hint: 'q 終了',
   }
@@ -99,12 +100,60 @@ test('画面:どの大きさでも行の数と幅を守る', async () => {
   }
 })
 
-test('計器:70% ちょうどまでは平常、超えると注意、90% から危険の色と一言', async () => {
-  const at = (percent: number) =>
-    composeScreen({ ...EMPTY, meter: { model: 'm', tokens: 1, window: 100, percent } }, 50, 30, NOW).rows
-  expect(at(70)[1]?.right?.color).toBeUndefined()
-  expect(at(71)[1]?.right?.color).toBe(WARN)
-  expect(textOf(at(71)[3])).toBe('区切りのよい所で圧縮を|')
-  expect(at(90)[1]?.right?.color).toBe(DANGER)
-  expect(textOf(at(0)[2])).toBe(`${'─'.repeat(50)}|`)
+test('あなたの番と次の仕事:止まっている許可を先に。無い欄は見出しごと出さない', async () => {
+  const list = [
+    one('監査', { asks: ['見本を見て OK か返す'] }),
+    one('コード2', { state: 'waiting', note: 'コマンドの許可', queue: ['通知先の変更', '屋号の調査'] }),
+  ]
+  const shown = (terminals: Terminal[], rows = 40) =>
+    composeScreen({ ...EMPTY, terminals }, 50, rows, NOW).rows.map(textOf).filter(text => /^(あなたの番|次の仕事|◆ |· )/.test(text))
+      .filter(text => !/\d:\d\d$/.test(text))
+  expect(shown(list)).toEqual([
+    'あなたの番|2', '◆ コード2  コマンドの許可|', '◆ 監査     見本を見て OK か返す|',
+    '次の仕事|2', '· コード2  通知先の変更|', '· コード2  屋号の調査|',
+  ])
+  expect(shown([one('コード')])).toEqual([])
+  const many = [one('a', { asks: ['1', '2', '3', '4', '5'] })]
+  expect(shown(many).length).toBe(5)
+  expect(shown(many, 33).length).toBe(3)
+  expect(shown(many)[0]).toBe('あなたの番|5')
+})
+
+test('いちばん上:1 行だけで、70% を超えると注意、90% から危険の色。大きさが分からなければ量を出す', async () => {
+  const at = (percent: number | undefined) =>
+    composeScreen({ ...EMPTY, title: '計画', meter: { model: 'm', tokens: 1500, window: 100, percent } }, 50, 30, NOW).rows
+  expect(textOf(at(70)[0])).toBe('計画  m  文脈 70%|')
+  expect(textOf(at(70)[1])).toBe('|')
+  expect(at(70)[0]?.runs[2]?.color).toBeUndefined()
+  expect(at(71)[0]?.runs[2]?.color).toBe(WARN)
+  expect(at(90)[0]?.runs[2]?.color).toBe(DANGER)
+  expect(textOf(at(undefined)[0])).toBe('計画  m  文脈 1.5k|')
+})
+
+test('Codex の使用制限:新しい記録を使い、短い枠から並べ、もう戻った枠は出さない', async () => {
+  const week = (used: number, resetsAt = NOW + 1) => ({ minutes: 10_080, used, resetsAt })
+  const short = { minutes: 300, used: 40, resetsAt: NOW + 1 }
+  expect(limitOf([one('a', { limits: { at: 1, windows: [week(5)] } }), one('b', { limits: { at: 2, windows: [week(13), short] } })], NOW)?.text)
+    .toBe('Codex 5時間 40% · 週 13% 使用')
+  expect(limitOf([one('a', { limits: { at: 1, windows: [week(99, NOW)] } })], NOW)).toBeUndefined()
+  expect(limitOf([one('a')], NOW)).toBeUndefined()
+  const color = (used: number) => limitOf([one('a', { limits: { at: 1, windows: [week(used)] } })], NOW)?.color
+  expect([color(80), color(81), color(95)]).toEqual([undefined, WARN, DANGER])
+})
+
+test('流れ:余りがあれば手前の節も新しい方から開き、ちょうど収まる所で止める', async () => {
+  const steps = ['a', 'a', 'b', 'b', 'c'].map((chapter, i) => ({
+    id: `${i}`, prompt: '', answer: '', tools: [], at: 0, title: `見出し${i}`, summary: '説明', chapter,
+  }))
+  const shown = (room: number) =>
+    flowLines(steps, false, 40, 0, room).map(line => line.runs.map(run => run.text).join('')).filter(text => text.startsWith('· '))
+  // 閉じた時の行数は 7(節 3・間 2・見出し 1・説明 1)。
+  expect(shown(8)).toEqual(['· 見出し4'])
+  expect(shown(9)).toEqual(['· 見出し2', '· 見出し3', '· 見出し4'])
+  expect(shown(10).length).toBe(3)
+  expect(shown(11).length).toBe(5)
+  expect(flowLines(steps, false, 40, 0, 11).length).toBe(11)
+  // 途中の枝を開いても、本筋の線は切れない。
+  const side = steps.map(step => ({ ...step, isSide: step.chapter === 'b' }))
+  expect(flowLines(side, false, 40, 0, 20).map(line => line.rail)).toEqual(['●', '│', '│', '├─○', '│\u00a0│', '│\u00a0│', '│', '●', '│', '│'])
 })

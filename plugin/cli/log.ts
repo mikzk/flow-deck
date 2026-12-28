@@ -1,7 +1,7 @@
 // 会話の記録(JSONL)を 1 行ずつ読み、ターンの並びと「いま」に起こす。
 // Claude Code と Codex で記録の形が違うので、読み手を 2 つ持ち、出す形は同じにする。
 // どちらの記録も公開された仕様ではない。読めない行は飛ばし、知らない種類は無視する。
-import type { Live, Step } from '../types'
+import type { Limit, Live, Step } from '../types'
 import { actionOf, anchorOf, clip, headline, oneLine, toolName } from '../hooks/domain/text'
 
 export type App = 'claude' | 'codex'
@@ -18,6 +18,8 @@ export type Log = {
   answer: string
   /** 最後の依頼(記録の途中から読んだ時の手がかり)。 */
   lastPrompt: string
+  /** 使用制限(Codex だけ)。 */
+  limits?: { at: number; windows: Limit[] }
   /** 最後に何かが書かれた時刻。 */
   at: number
 }
@@ -157,6 +159,18 @@ const codexCall = (p: Json): string => {
   return found === undefined ? (name === 'exec' ? 'コマンドを実行中' : name) : `Shell ${clip(oneLine(found.replace(/\\(["'`\\])/g, '$1')), 60)}`
 }
 
+/** 使用制限の枠(短い枠と長い枠の 2 つまで)。 */
+const limitsOf = (raw: unknown): Limit[] =>
+  isJson(raw)
+    ? [raw.primary, raw.secondary].filter(isJson).flatMap(one => {
+        const [minutes, used, resets] = [num(one.window_minutes), num(one.used_percent), num(one.resets_at)]
+
+        return minutes === undefined || used === undefined || resets === undefined
+          ? []
+          : [{ minutes, used, resetsAt: resets * 1000 }]
+      })
+    : []
+
 const textOf = (item: Json): string => list(item.content).map(part => str(part.text)).join('\n')
 
 const feedCodex = (log: Log, d: Json, at: number): void => {
@@ -188,7 +202,10 @@ const feedCodex = (log: Log, d: Json, at: number): void => {
       // 終わった命令で、手前の「走り始め」の行を正しい中身に置き換える。
       const command = commandOf(item.command)
       if (command !== '') log.live.actions = [...log.live.actions.slice(0, -1), `Shell ${clip(command, 60)}`]
-    } else if (p.type === 'token_count' && isJson(p.info)) {
+    } else if (p.type === 'token_count') {
+      const windows = limitsOf(p.rate_limits)
+      if (windows.length > 0) log.limits = { at, windows }
+      if (!isJson(p.info)) return
       const last = isJson(p.info.last_token_usage) ? p.info.last_token_usage : {}
       log.tokens = num(last.total_tokens) ?? log.tokens
       log.window = num(p.info.model_context_window) ?? log.window

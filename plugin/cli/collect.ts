@@ -13,7 +13,7 @@ import type { Target } from './brief'
 import { feed, newLog, noteOf } from './log'
 import type { App, Log } from './log'
 import { closedOf } from './screens'
-import { askerOf } from './summarize'
+import { ASK_DIR, askerOf } from './summarize'
 
 /** 一覧だけに使う会話は、後ろのこの分だけ読む。 */
 const TAIL = 512 * 1024
@@ -148,7 +148,11 @@ export class Collector {
       if (brief === undefined || brief.now === '') return one
       const count = (state: string) => brief.jobs.filter(job => job.state === state).length
 
-      return { ...one, job: brief.now, done: count('done'), total: brief.jobs.length, waiting: count('waiting') }
+      return {
+        ...one, job: brief.now, done: count('done'), total: brief.jobs.length, waiting: count('waiting'),
+        queue: brief.jobs.filter(job => job.state === 'waiting').map(job => job.name),
+        asks: brief.asks ?? [],
+      }
     })
   }
 
@@ -201,6 +205,8 @@ export class Collector {
       const id = String(one.sessionId)
       if (!UUID.test(id)) continue
       const cwd = String(one.cwd ?? '')
+      // 要約のために自分が裏で動かしている Claude は、ターミナルではない。
+      if (path.basename(cwd.replace(/\\/g, '/')).startsWith(ASK_DIR)) continue
       const file = this.claudeFile(id, cwd)
       const log = file === undefined ? undefined : this.read('claude', file)
       // shell は「番は終わったが、裏の命令がまだ動いている」。知らない値は、待たせていると決めつけず空きにする。
@@ -327,6 +333,7 @@ export class Collector {
         since: log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
         note: noteOf(log, isIdle),
         percent: log.tokens !== undefined && log.window > 0 ? (log.tokens / log.window) * 100 : undefined,
+        limits: log.limits,
         file,
         startedAt: bornAt(id),
       })
@@ -341,5 +348,6 @@ export class Collector {
 export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
-  ...(one.job === undefined ? {} : { job: one.job, done: one.done, total: one.total, waiting: one.waiting }),
+  ...(one.limits === undefined ? {} : { limits: one.limits }),
+  ...(one.job === undefined ? {} : { job: one.job, done: one.done, total: one.total, waiting: one.waiting, queue: one.queue, asks: one.asks }),
 })
