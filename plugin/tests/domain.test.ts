@@ -247,20 +247,18 @@ test('章 → 行:要約が届いた直後は、見出しから順に文字を�
   expect(at(1000 + 18 * 100)).toEqual(['設計', '· あいうえお', '\u00a0\u00a0かきくけこ'])
 })
 
-test('いま:走っているターン・ツール・サブエージェント・光の線の行', async () => {
+test('いま:走っている依頼・サブエージェント・光の線の行', async () => {
   expect(footLines(null, [], 40, 0)).toEqual([])
   const live = { turnId: 't', prompt: '直して', actions: ['Read a.ts', 'Bash ls'], tools: ['Read', 'Bash'], startedAt: 0 }
-  const foot = footLines(live, [{ id: 's', type: 'Explore', description: '調べる' }], 40, 61_000)
-  const textOf = (i: number) => foot[i]?.runs.map(run => run.text).join('')
-  expect(foot.map(line => line.rail)).toEqual(['●', '│', '│', '│', '│', '╰'])
-  expect(textOf(0)).toBe('直して')
+  const texts = (lines: ReturnType<typeof footLines>) => lines.map(line => line.runs.map(run => run.text).join(''))
+  // 道具の呼び出しは出さない。依頼・サブエージェント・光の線だけ。
+  const foot = footLines(live, [{ id: 's', type: 'Explore', description: '調べる', action: 'Grep x' }], 40, 61_000)
+  expect(foot.map(line => line.rail)).toEqual(['●', '│', '│', '╰'])
   expect(foot[0]?.right).toBe('1:01')
-  expect(foot[1]?.runs[0]).toEqual({ text: 'Read a.ts', isDim: true })
-  expect(foot[2]?.runs[0]).toEqual({ text: 'Bash ls', isDim: false })
-  expect(textOf(3)).toBe('サブエージェント 1')
-  expect(textOf(4)).toBe('◦ Explore 調べる')
-  expect([...(textOf(5) ?? '')].length).toBe(40)
-  expect(footLines({ ...live, actions: [] }, [], 40, 0)[1]?.runs[0]?.text).toBe('考え中')
+  expect(texts(foot).slice(0, 3)).toEqual(['直して', 'サブエージェント 1', '◦ Explore 調べる'])
+  expect(texts(footLines({ ...live, prompt: '' }, [], 40, 0))[0]).toBe('続行中')
+  expect(footLines(live, [], 40, 0).length).toBe(2)
+  expect([...(texts(foot)[3] ?? '')].length).toBe(40)
 })
 
 test('流れの窓:最新を追い、続きがある側の 1 行を印に使う', async () => {

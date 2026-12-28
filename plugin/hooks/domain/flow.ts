@@ -207,7 +207,7 @@ const linesOf = (
   return all
 }
 
-/** 下の「いま」: 走っているターンと、その直近のツール呼び出し、サブエージェント、流れる光。 */
+/** 下の「いま」: 走っている依頼、サブエージェント、流れる光。道具の呼び出しは出さない。 */
 export const footLines = (
   running: Live | null,
   subs: readonly Sub[],
@@ -224,19 +224,12 @@ export const footLines = (
       runs: sheen(clip(running.prompt || '続行中', text - cells(time) - 2), now),
       right: time,
     })
-    const actions = running.actions.slice(-3)
-    const shown = actions.length > 0 ? actions : ['考え中']
-    shown.forEach((action, i) => {
-      foot.push({ ...rail, runs: [{ text: clip(action, text), isDim: i < shown.length - 1 }] })
-    })
   }
   if (subs.length > 0) {
     foot.push({ ...rail, runs: [{ text: `サブエージェント ${subs.length}`, isDim: true }] })
     for (const sub of subs.slice(0, 4)) {
       const label = clip(`${sub.type} ${sub.description}`.trim(), text - 2)
-      const spare = text - 2 - cells(label) - 3
-      const action = sub.action !== undefined && spare >= 8 ? ` · ${clip(sub.action, spare)}` : ''
-      foot.push({ ...rail, runs: [{ text: `◦ ${label}` }, { text: action, isDim: true }] })
+      foot.push({ ...rail, runs: [{ text: `◦ ${label}` }] })
     }
     if (subs.length > 4) {
       foot.push({ ...rail, runs: [{ text: `ほか ${subs.length - 4}`, isDim: true }] })

@@ -40,7 +40,7 @@ test('ターンが終わると流れに積まれ、走っている間は「い�
   const shown = (await running.findAll({ type: 'Text' })).map(text => text.text).join('')
   expect(shown).toContain('1\u00a0ターン目')
   expect(shown).toContain('ペインを分けてください')
-  expect(shown).toContain('Bash\u00a0一覧を見る')
+  expect(shown).not.toContain('一覧を見る')
   await running.unmount()
 
   await $.turn.complete({ turnId: 't1', answer: '分けました', durationMs: 10, isAborted: false, reason: 'answer' })
@@ -79,7 +79,7 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
   expect(shown).toContain('動作中\u00a01\u00a0·\u00a0空き\u00a01')
   expect((await ui.find({ type: 'Text', text: /^\u00a0計画/ }))?.props.bold).toBe(true)
   expect(shown).toContain('監査')
-  expect(shown).toContain('Shell\u00a0npm\u00a0test')
+  expect(shown).not.toContain('npm')
   await ui.unmount()
 })
 

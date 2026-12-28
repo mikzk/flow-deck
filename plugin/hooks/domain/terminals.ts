@@ -80,16 +80,12 @@ export const terminalLines = (
       isDim: one.state !== 'waiting',
       color: one.state === 'waiting' ? WARN : undefined,
     }
-    const work = one.job ?? (one.state === 'idle' ? one.note : (one.request ?? one.note))
+    const work = one.job ?? (one.state === 'working' ? (one.request ?? '考え中') : one.note)
     const note = one.state === 'waiting' ? `返事待ち: ${one.note || work}` : work
     const noteRun: Run = { text: note || '—', isDim: one.state === 'idle' }
-    // 動いている間は、依頼の名前の後ろに、いま使っている道具を添える。
-    const action: Run[] = one.state === 'working' && one.note !== '' && one.note !== work
-      ? [{ text: `  ${one.note}`, isDim: true }]
-      : []
     const progress = progressOf(one, barWidth, now, i)
     if (!isRoomy) {
-      lines.push({ runs: [...head, noteRun, ...action], right: time, terminalId: one.id })
+      lines.push({ runs: [...head, noteRun], right: time, terminalId: one.id })
 
       return
     }
@@ -99,7 +95,7 @@ export const terminalLines = (
       terminalId: one.id,
     })
     lines.push({
-      runs: [{ text: ' '.repeat(2 + cells(key)) }, noteRun, ...action],
+      runs: [{ text: ' '.repeat(2 + cells(key)) }, noteRun],
       right: (one.waiting ?? 0) > 0 ? { text: `待ち ${one.waiting}`, color: WARN } : undefined,
       terminalId: one.id,
     })

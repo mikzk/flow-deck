@@ -35,7 +35,7 @@ test('ターミナル:1 つ 2 行で、いまの依頼 1 つの状態・名前�
   const lines = terminalLines(list, 50, 10, NOW)
   expect(lines.map(textOf)).toEqual([
     '● コード   ────────────  作業中|4:12',
-    '  最終確認の見本  Bash x|待ち 1',
+    '  最終確認の見本|待ち 1',
     '○ 監査     Codex|3分前',
     '  終わりました。|',
     '◆ コード2  ────────────  返事待ち|3:00',
@@ -57,13 +57,13 @@ test('依頼の状態:終われば線がいっぱいで「済」、名前がま�
 test('ターミナル:行がちょうど足りれば 2 行、1 行でも足りなければ詰め、それも入らなければ「ほか」', async () => {
   expect(terminalLines(LIST, 44, 6, NOW).length).toBe(6)
   expect(terminalLines(LIST, 44, 5, NOW).map(textOf)).toEqual([
-    '● コード   Bash 関連テストを流す|4:12',
+    '● コード   考え中|4:12',
     '○ 監査     終わりました。|3分前',
     '◆ コード2  返事待ち: 許可の確認|3:00',
   ])
   expect(textOf(terminalLines([one('a', { job: '仕事' })], 44, 1, NOW)[0])).toBe('○ a  仕事|3分前')
   expect(terminalLines(LIST, 44, 3, NOW).length).toBe(3)
-  expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  Bash 関連テストを流す|4:12', '  ほか 2|'])
+  expect(terminalLines(LIST, 44, 2, NOW).map(textOf)).toEqual(['● コード  考え中|4:12', '  ほか 2|'])
   expect(terminalLines([], 44, 6, NOW)).toEqual([])
 })
 
