@@ -279,6 +279,28 @@ test('大きな記録:一覧は後ろだけ、開いた会話は全部読む', t
   assert.equal(tail.log.steps.at(-1).prompt, '依頼149')
 })
 
+test('大きな記録:長い依頼の始まりが後ろに入らなければ、見つかるまでさかのぼる', t => {
+  const home = makeHome()
+  t.after(home.done)
+  const file = path.join(home.root, 'long.jsonl')
+  const call = s => ({ type: 'response_item', timestamp: iso(s), payload: { type: 'function_call', name: 'exec', arguments: 'あ'.repeat(3000) } })
+  const talk = s => item(s, 'AgentMessage', { content: [{ text: 'あ'.repeat(3000) }] })
+  const before = [...codexTurn(0, '前の依頼'), ...Array.from({ length: 600 }, (_, i) => call(i)), event(700, { type: 'task_complete', last_agent_message: 'はい。' })]
+  // 道具を使っている時と、話しているだけの時。
+  for (const line of [call, talk]) {
+    home.put(file, home.jsonl([...before, ...codexTurn(1000, '長い依頼'), ...Array.from({ length: 200 }, (_, i) => line(1001 + i))]))
+    assert.ok(fs.statSync(file).size > 6 * 1024 * 1024)
+    const tail = new Feed('codex', file, false)
+    tail.update()
+    assert.deepEqual([tail.log.live?.turnId, tail.log.live?.prompt, tail.log.live?.startedAt], ['turn-1000', '長い依頼', T0 + 1_000_000])
+    // 最初からは読まない。
+    assert.equal(tail.log.steps.some(step => step.prompt === '前の依頼'), false)
+    fs.appendFileSync(file, home.jsonl([event(2000, { type: 'task_complete', last_agent_message: '終わりました。' })]))
+    tail.update()
+    assert.deepEqual([tail.log.live, tail.log.steps.at(-1).id], [null, 'turn-1000'])
+  }
+})
+
 // ── 画面と要約 ──
 
 test('Codex のペイン:題の名前で探し、切れた名前も当てる。1 つに決まらなければ選ばない', () => {

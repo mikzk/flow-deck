@@ -17,7 +17,7 @@ import type { App, Log } from './log'
 import { closedOf } from './screens'
 import { ASK_DIR, askerOf } from './summarize'
 
-/** 一覧だけに使う会話は、後ろのこの分だけ読む。 */
+/** 一覧だけに使う会話は、後ろのこの分だけ読む(いまの依頼の始まりが無ければ広げる)。 */
 const TAIL = 512 * 1024
 /** Codex の鍵のファイルが残ったまま落ちた会話を、いつまでも出さない。 */
 const STALE_MS = 12 * 3_600_000
@@ -34,6 +34,9 @@ export class Feed {
   private offset = 0
   private rest: Buffer = Buffer.alloc(0)
   private skipsFirst = false
+  private tail = TAIL
+  /** 途中から読んでいるか。 */
+  private isCut = false
   readonly file: string
   readonly isWhole: boolean
 
@@ -44,6 +47,19 @@ export class Feed {
   }
 
   update(): void {
+    const isFirst = this.offset === 0
+    this.read()
+    // 長い依頼では、その始まりが後ろの分に入らない。見つかるまで、読む分を広げる。
+    while (isFirst && this.isCut && (this.log.live?.turnId.startsWith('joined-') ?? this.log.steps.length === 0)) {
+      this.tail *= 4
+      this.log = newLog(this.log.app)
+      this.offset = 0
+      this.rest = Buffer.alloc(0)
+      this.read()
+    }
+  }
+
+  private read(): void {
     const fd = fs.openSync(this.file, 'r')
     try {
       const { size } = fs.fstatSync(fd)
@@ -53,9 +69,10 @@ export class Feed {
         this.offset = 0
         this.rest = Buffer.alloc(0)
       }
-      if (this.offset === 0 && !this.isWhole && size > TAIL) {
-        this.offset = size - TAIL
-        this.skipsFirst = true
+      if (this.offset === 0) {
+        this.isCut = !this.isWhole && size > this.tail
+        this.skipsFirst = this.isCut
+        if (this.isCut) this.offset = size - this.tail
       }
       const chunk = Buffer.alloc(1024 * 1024)
       while (this.offset < size) {
