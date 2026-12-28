@@ -44,11 +44,21 @@ export const parseArgs = (args: readonly string[]): Options => {
   return o
 }
 
-/** はじめに開くターミナル。同じ名前が並んでいたら、後から開いた方。 */
-export const pickFocus = (list: readonly Session[], asked: string): Session | undefined =>
-  asked !== ''
-    ? (list.findLast(one => one.name === asked || one.id === asked) ?? list.findLast(one => one.name.includes(asked)))
-    : (list.findLast(one => /^(計画|plan)/i.test(one.name)) ?? list[0])
+/**
+ * 開くターミナル。同じ名前が並んでいたら、後から開いた方。
+ * `last` は直前まで開いていたもの。開き直して番号が変わっていたら、同じ名前の新しい会話に付いていく。
+ */
+export const pickFocus = (
+  list: readonly Session[],
+  asked: string,
+  last?: Pick<Session, 'app' | 'name'>,
+): Session | undefined =>
+  (last && list.findLast(one => one.app === last.app && one.name === last.name)) ??
+  (asked === ''
+    ? undefined
+    : (list.findLast(one => one.name === asked || one.id === asked) ?? list.findLast(one => one.name.includes(asked)))) ??
+  list.findLast(one => /^(計画|plan)/i.test(one.name)) ??
+  list[0]
 
 type Pane = { pane_id?: string; agent?: string; terminal_title_stripped?: string }
 /**
@@ -152,6 +162,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
   const summarizers = new Map<string, Summarizer>()
   let list: Session[] = []
   let openId = ''
+  let last: Session | undefined
   let scroll = 0
   let maxScroll = 0
   let rows: Row[] = []
@@ -165,9 +176,10 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
       problem = `一覧を読めませんでした: ${(error as Error).message}`
     }
     if (!list.some(one => one.id === openId)) {
-      openId = pickFocus(list, o.focus)?.id ?? ''
+      openId = pickFocus(list, o.focus, last)?.id ?? ''
       scroll = 0
     }
+    last = list.find(one => one.id === openId) ?? last
   }
 
   const screenOf = (): Screen => {
