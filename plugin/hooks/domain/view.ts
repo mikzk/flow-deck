@@ -181,7 +181,7 @@ export const composeScreen = (
     head.push({ runs: [{ text: '最初のターンが終わると、ここに並びます', isDim: true }] })
   }
 
-  const foot = footLines(s.live, s.agents, text, now, isTall ? 2 : 1).map(rowOf)
+  const foot = footLines(s.live, s.agents, text, now).map(rowOf)
   // 単体の画面では、操作の案内を画面の底に置く。
   const hint: Row[] = s.hint === undefined ? [] : [BLANK, { runs: [{ text: s.hint, isDim: true }] }]
   const room = Math.max(3, rows - head.length - foot.length - hint.length)

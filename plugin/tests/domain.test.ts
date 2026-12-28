@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Step } from '../types'
-import { ACCENTS, breathe, currentAccent, gradientAt, pickFrom, ripple, runsOf, setAccent, sheen } from '../hooks/domain/color'
+import { ACCENTS, breathe, currentAccent, glide, gradientAt, pickFrom, runsOf, setAccent, sheen } from '../hooks/domain/color'
 import { chaptersOf, findRow, flowLines, footLines, windowOf } from '../hooks/domain/flow'
 import { applySegments, itemsOf, parseSegments, parseSummary, segmentPrompt, summaryPrompt, turnsOf } from '../hooks/domain/summary'
 import { actionOf, ago, anchorOf, cells, clip, clock, elapsed, formatTokens, headline, modelName, oneLine, wrapCells } from '../hooks/domain/text'
@@ -82,21 +82,24 @@ test('色:同じ見た目はまとめ、差し色は名前か呼び名で選ぶ'
   }
 })
 
-test('動き:波は幅ちょうどの点字で時刻とともに動き、光と明滅も時刻だけで決まる', async () => {
-  const lines = (now: number, width = 40, rows = 2) =>
-    ripple(width, now, rows).map(runs => runs.map(run => run.text).join(''))
-  const text = (now: number) => lines(now).join('')
-  expect(lines(0).map(line => [...line].length)).toEqual([40, 40])
-  expect(text(0)).toMatch(/^[\u2800-\u28ff]+$/)
-  // どの桁でも線が途切れない(どこかの行に点がある)。
-  for (const now of [0, 700, 5300]) {
-    const [upper = '', lower = ''] = lines(now)
-    expect([...upper].every((ch, i) => ch !== '\u2800' || [...lower][i] !== '\u2800')).toBe(true)
+test('動き:光は幅ちょうどの線の上を左から右へ流れ、端では地の色だけになる', async () => {
+  const text = (width: number) => glide(width, 900).map(run => run.text).join('')
+  expect(text(40)).toBe('─'.repeat(40))
+  expect(text(1)).toBe('─')
+  expect(glide(0, 0)).toEqual([])
+  // いちばん明るい桁の位置。
+  const brightest = (now: number) => {
+    const cellsOf = glide(40, now).flatMap(run => [...run.text].map(() => run.color ?? ''))
+    const light = cellsOf.map(color => [1, 3, 5].reduce((sum, at) => sum + Number.parseInt(color.slice(at, at + 2), 16), 0))
+
+    return light.indexOf(Math.max(...light))
   }
-  expect(text(0)).not.toBe(text(400))
-  expect(text(400)).toBe(text(400))
-  expect(lines(0, 0)).toEqual(['', ''])
-  expect(lines(0, 1, 1).map(line => [...line].length)).toEqual([1])
+  const path = [1000, 1300, 1600, 1900].map(brightest)
+  expect(path).toEqual([...path].sort((a, b) => a - b))
+  expect(path[0]! < path[3]!).toBe(true)
+  // 1 周の始まりと終わりは暗く、つなぎ目で光が飛ばない。
+  expect(glide(40, 0).length).toBe(1)
+  expect(glide(40, 3799).length).toBe(1)
   expect(sheen('いま直しています', 1800).map(run => run.text).join('')).toBe('いま直しています')
   expect(breathe(600)).not.toBe(breathe(1800))
 })
@@ -244,12 +247,12 @@ test('章 → 行:要約が届いた直後は、見出しから順に文字を�
   expect(at(1000 + 18 * 100)).toEqual(['設計', '· あいうえお', '\u00a0\u00a0かきくけこ'])
 })
 
-test('いま:走っているターン・ツール・サブエージェント・波の行', async () => {
+test('いま:走っているターン・ツール・サブエージェント・光の線の行', async () => {
   expect(footLines(null, [], 40, 0)).toEqual([])
   const live = { turnId: 't', prompt: '直して', actions: ['Read a.ts', 'Bash ls'], tools: ['Read', 'Bash'], startedAt: 0 }
   const foot = footLines(live, [{ id: 's', type: 'Explore', description: '調べる' }], 40, 61_000)
   const textOf = (i: number) => foot[i]?.runs.map(run => run.text).join('')
-  expect(foot.map(line => line.rail)).toEqual(['●', '│', '│', '│', '│', '│', '╰'])
+  expect(foot.map(line => line.rail)).toEqual(['●', '│', '│', '│', '│', '╰'])
   expect(textOf(0)).toBe('直して')
   expect(foot[0]?.right).toBe('1:01')
   expect(foot[1]?.runs[0]).toEqual({ text: 'Read a.ts', isDim: true })
