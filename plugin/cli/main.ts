@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { ACCENTS, setAccent } from '../hooks/domain/color'
+import { nextPc } from '../hooks/domain/pc'
 import { composeScreen } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
 import { Painter, lineOf } from './ansi'
@@ -13,6 +14,7 @@ import type { Session } from './collect'
 import { AGENTS_MS, HERDR, codexPaneOf, isInHerdr, jumpTo, readAgents } from './herdr'
 import type { Agent } from './herdr'
 import { sweep } from './keep'
+import { PC_MS, readPc } from './machine'
 import { SCREENS_MS, cachedScreens, readScreens } from './screens'
 import { Summarizer, askerOf, plain } from './summarize'
 
@@ -21,7 +23,7 @@ const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様�
   flow-deck                 この端末に画面を出す
   flow-deck side            右側を分割して画面を出す(herdr / tmux / Windows Terminal)
   flow-deck codex [引数…]   右側に画面を出してから、この端末で Codex を開く
-  flow-deck snapshot        一覧を 1 回だけ出す(--json で JSON)
+  flow-deck snapshot        一覧を 1 回だけ出す(--json で JSON、--pc で PC の忙しさも)
 
   --focus <名前>   はじめに開くターミナル(既定は「計画」か plan。無ければいちばん古いもの)
   --no-ai          仕事の一覧・あなたの番・流れの見出しの要約を頼まない(頼むと利用枠を使う)
@@ -29,14 +31,15 @@ const HELP = `flow-deck — 会話の流れと、ほかのターミナルの様�
 
   画面の中では  1-9 切り替え  Enter そのターミナルへ飛ぶ(herdr だけ)  ↑↓・ホイール 流れをさかのぼる  q 終了`
 
-type Options = { focus: string; isAi: boolean; color: string; isJson: boolean; exclude: string; rest: string[] }
+type Options = { focus: string; isAi: boolean; color: string; isJson: boolean; hasPc: boolean; exclude: string; rest: string[] }
 export const parseArgs = (args: readonly string[]): Options => {
-  const o: Options = { focus: '', isAi: true, color: '', isJson: false, exclude: '', rest: [] }
+  const o: Options = { focus: '', isAi: true, color: '', isJson: false, hasPc: false, exclude: '', rest: [] }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--no-ai') o.isAi = false
     else if (arg === '--ai') o.isAi = true
     else if (arg === '--json') o.isJson = true
+    else if (arg === '--pc') o.hasPc = true
     else if (arg === '--focus') o.focus = args[++i] ?? ''
     else if (arg === '--color') o.color = args[++i] ?? ''
     else if (arg === '--exclude') o.exclude = args[++i] ?? ''
@@ -150,6 +153,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
   let maxScroll = 0
   let rows: Row[] = []
   let problem: string | undefined
+  let pc = nextPc(undefined, readPc())
 
   const collect = (): void => {
     try {
@@ -169,7 +173,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
     const one = list.find(each => each.id === openId)
     const base: Screen = {
       meter: null, steps: [], live: null, agents: [],
-      terminals: list, scroll, selected: openId, hasKeys: true, problem,
+      terminals: list, scroll, selected: openId, hasKeys: true, problem, pc,
       hint: `1-9 切替  ${one?.paneId === undefined ? '' : 'Enter 飛ぶ  '}↑↓ 流れ  q 終了`,
     }
     if (one === undefined || one.file === '') return { ...base, title: one?.name }
@@ -299,6 +303,11 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
       askBriefs()
       timers.push(setInterval(askBriefs, 5000))
     }
+    timers.push(
+      setInterval(() => {
+        pc = nextPc(pc, readPc())
+      }, PC_MS),
+    )
     timers.push(setInterval(refresh, 1000))
     // 動いているものがある間だけ、光を 1 秒に 24 回動かす(変わった行だけを書く)。
     timers.push(
@@ -348,7 +357,7 @@ export const main = async (args: readonly string[]): Promise<number> => {
     const collector = new Collector()
     ;[collector.screens, collector.agents] = await Promise.all([cachedScreens(now), readAgents()])
     const list = collector.list(now, o.exclude).map(publicOf)
-    if (o.isJson) console.log(JSON.stringify(list))
+    if (o.isJson) console.log(JSON.stringify(o.hasPc ? { terminals: list, pc: readPc() } : list))
     else for (const one of list) console.log(`${one.name}\t${one.app}\t${one.state}\t${one.note}`)
 
     return 0

@@ -53,6 +53,7 @@ export function renderPane(
     {
       ...f,
       problem: flags.problem,
+      pc: flags.pc,
       selected: flags.sessionId,
       title: f.terminals.find(one => one.id === flags.sessionId)?.name,
     },

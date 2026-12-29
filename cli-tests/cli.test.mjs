@@ -361,7 +361,7 @@ test('集める:herdr が許可待ちと見た Codex は返事待ち。手が空
 })
 
 test('引数と、はじめに開くターミナル', () => {
-  assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, exclude: '', rest: ['side'] })
+  assert.deepEqual(parseArgs(['side', '--ai', '--focus', '監査']), { focus: '監査', isAi: true, color: '', isJson: false, hasPc: false, exclude: '', rest: ['side'] })
   assert.equal(parseArgs(['--no-ai']).isAi, false)
   const list = [{ id: '1', name: 'コード' }, { id: '2', name: '計画' }, { id: '3', name: '監査2' }]
   assert.equal(pickFocus(list, '').id, '2')
@@ -502,6 +502,10 @@ test('入口:知らない指示は 1、一覧は JSON、端末でなければ画
   const none = path.join(os.tmpdir(), 'flow-deck-none')
   const run = (...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: none, CODEX_HOME: none, HERDR_ENV: '', CODEX_THREAD_ID: '', TMUX: '', WT_SESSION: '' } })
   assert.deepEqual([run('snapshot', '--json').stdout.trim(), run('snapshot', '--json').status], ['[]', 0])
+  // `--pc` を付けた時だけ形が変わる。付けない時の配列は、ほかの道具が読んでいる。
+  const both = JSON.parse(run('snapshot', '--json', '--pc').stdout)
+  assert.deepEqual([both.terminals, both.pc.total > both.pc.idle], [[], true])
+  assert.equal(both.pc.size === undefined, process.platform === 'darwin')
   assert.equal(run('なにか').status, 1)
   assert.equal(run('watch').status, 1)
   assert.deepEqual([run('jump').status, run('jump', 'w1:p1').status, run('jump', '--help me').status], [1, 1, 1])

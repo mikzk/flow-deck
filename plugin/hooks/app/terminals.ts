@@ -3,6 +3,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Terminal } from '../../types'
+import { nextPc } from '../domain/pc'
+import type { PcSample } from '../domain/pc'
 import { flags, frame, setTerminals } from '../store'
 
 let isReading = false
@@ -16,11 +18,12 @@ export async function refreshTerminals($: EngineInterface): Promise<void> {
     // 自分も一覧に入れ、単体の画面と同じ見え方にする(どれが自分かは、会話の番号で分かる)。
     flags.sessionId = await $.session.id()
     const ran = await $.process.run(
-      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'snapshot', '--json'],
+      ['node', `${$.plugin.root}/cli/flow-deck.mjs`, 'snapshot', '--json', '--pc'],
       { timeoutMs: 10_000 },
     )
     if (ran.exitCode !== 0) throw new Error(ran.stderr)
-    const next = JSON.parse(ran.stdout) as Terminal[]
+    const { terminals: next, pc } = JSON.parse(ran.stdout) as { terminals: Terminal[]; pc: PcSample }
+    flags.pc = nextPc(flags.pc, pc)
     flags.problem = undefined
     if (JSON.stringify(next) !== JSON.stringify(frame().terminals)) await setTerminals($, next)
   } catch {

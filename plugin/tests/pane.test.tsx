@@ -65,14 +65,14 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
 
     return {
       value: {
-        exitCode: 0, stdout: JSON.stringify([{ ...TERMINAL, paneId: 'w1:p4' }, { ...TERMINAL, id: 'me', app: 'claude', name: '計画', state: 'idle', note: '終わりました。' }]), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+        exitCode: 0, stdout: JSON.stringify({ terminals: [{ ...TERMINAL, paneId: 'w1:p4' }, { ...TERMINAL, id: 'me', app: 'claude', name: '計画', state: 'idle', note: '終わりました。' }], pc: { idle: 1, total: 2, used: 9, size: 10 } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
       },
     }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(3100)
 
-  expect(asked[0]?.slice(2)).toEqual(['snapshot', '--json'])
+  expect(asked[0]?.slice(2)).toEqual(['snapshot', '--json', '--pc'])
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const shown = (await ui.findAll({ type: 'Text' })).map(text => text.text).join('')
   expect(shown.startsWith('計画')).toBe(true)
@@ -80,6 +80,7 @@ test('ターミナル:集めた結果がペインに出る。自分も一覧に�
   expect((await ui.find({ type: 'Text', text: /^\u00a0計画/ }))?.props.bold).toBe(true)
   expect(shown).toContain('監査')
   expect(shown).not.toContain('npm')
+  expect(shown).toContain('メモリ\u00a090%')
   // 一覧の行を押すと、そのターミナルへ飛ぶ。場所の分からない行と自分は押せない。
   expect(await ui.find({ type: 'Button', key: 'terminal:me' })).toBeUndefined()
   await ui.press({ key: 'terminal:x' })
