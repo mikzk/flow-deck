@@ -7,6 +7,7 @@ import { ACCENTS, setAccent } from '../hooks/domain/color'
 import { nextPc } from '../hooks/domain/pc'
 import { composeScreen } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
+import { groupTerminals } from '../hooks/domain/terminals'
 import { Painter, lineOf } from './ansi'
 import { refreshBriefs } from './brief'
 import { Collector, publicOf } from './collect'
@@ -265,7 +266,7 @@ const watch = (o: Options, args: readonly string[]): Promise<number> => {
         else if (page !== undefined) move(page === '5' ? 10 : -10)
         else if (key === 'q' || key === '\u0003') return quit()
         else if (key === '\r') jump()
-        else if (key !== undefined && /[1-9]/.test(key)) show(list[Number(key) - 1]?.id)
+        else if (key !== undefined && /[1-9]/.test(key)) show(groupTerminals(list, openId)[Number(key) - 1]?.id)
       }
     })
     process.once('SIGTERM', quit)
