@@ -5,6 +5,7 @@ import type { Atom, EngineInterface } from 'claude-code'
 
 import type { Live, Meter, Step, Sub, Terminal } from '../types'
 import { DEFAULT_PALETTE } from './domain/color'
+import type { nextPc } from './domain/pc'
 
 export const PANE = 'flow-deck'
 
@@ -35,12 +36,15 @@ export const flags: {
   problem: string | undefined
   /** この会話の番号。一覧の中の自分を見分ける。 */
   sessionId: string | undefined
+  /** この PC の忙しさ。描き直しは、毎秒のコマに任せる。 */
+  pc: ReturnType<typeof nextPc> | undefined
 } = {
   paletteName: DEFAULT_PALETTE,
   maxScroll: 0,
   isShown: undefined,
   problem: undefined,
   sessionId: undefined,
+  pc: undefined,
 }
 
 // ── 状態の控え ──

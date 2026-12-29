@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Terminal } from '../types'
 import { DANGER, WARN, progressBar } from '../hooks/domain/color'
 import { flowLines } from '../hooks/domain/flow'
+import { nextPc } from '../hooks/domain/pc'
 import { tally, terminalLines } from '../hooks/domain/terminals'
 import { cells, shortName } from '../hooks/domain/text'
 import { composeScreen, limitOf } from '../hooks/domain/view'
@@ -25,6 +26,36 @@ const EMPTY: Screen = {
 }
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
+
+test('PC:一覧の下に 1 行だけ出し、メモリの埋まり具合で色を変える', async () => {
+  const rowOf = (pc: Screen['pc'], rows = 40, terminals = LIST) =>
+    composeScreen({ ...EMPTY, terminals, pc }, 60, rows, NOW).rows.find(row => row.runs[0]?.text.startsWith('PC'))
+  expect(textOf(rowOf({ cpu: 24.4, memory: 86.2 }))).toBe('PC  CPU 24%  メモリ 86%  ━━━━━━━━━━──|')
+  const colorOf = (memory: number) => rowOf({ cpu: 99, memory })?.runs.find(run => run.text.startsWith('メモリ'))?.color
+  expect([84.9, 85, 92.9, 93].map(colorOf)).toEqual([undefined, WARN, WARN, DANGER])
+  // CPU の跳ねでは騒がない。
+  expect(rowOf({ cpu: 99, memory: 10 })?.runs.find(run => run.text.startsWith('CPU'))?.color).toBeUndefined()
+  // まだ測れていない・分からないものは出さない。低い画面では、一覧と流れに場所を譲る。
+  expect(textOf(rowOf({ memory: 50 }))).toBe('PC  メモリ 50%  ━━━━━━──────|')
+  expect(textOf(rowOf({ cpu: 5 }))).toBe('PC  CPU 5%|')
+  expect([rowOf(undefined), rowOf({}), rowOf({ cpu: 1, memory: 1 }, 23)]).toEqual([undefined, undefined, undefined])
+  for (const columns of [24, 30, 60]) {
+    const row = composeScreen({ ...EMPTY, terminals: LIST, pc: { cpu: 100, memory: 100 } }, columns, 40, NOW).rows.find(one => one.runs[0]?.text === 'PC')
+    expect(row !== undefined && widthOf(row) <= columns).toBe(true)
+  }
+})
+
+test('PC:CPU は 2 回目から、前との差で出し、急な跳ねをならす', async () => {
+  const first = nextPc(undefined, { idle: 100, total: 200, used: 3, size: 4 })
+  expect([first.cpu, first.memory]).toEqual([undefined, 75])
+  const second = nextPc(first, { idle: 180, total: 300, used: 2, size: 4 })
+  expect([Math.round(second.cpu ?? 0), second.memory]).toEqual([20, 50])
+  expect(Math.round(nextPc(second, { idle: 180, total: 400, used: 2, size: 4 }).cpu ?? 0)).toBe(60)
+  // 進んでいない・巻き戻った(PC が起き直した)時は、前の値のまま。
+  expect(Math.round(nextPc(second, { idle: 180, total: 300, used: 2, size: 4 }).cpu ?? 0)).toBe(20)
+  expect(Math.round(nextPc(second, { idle: 1, total: 2, used: 2, size: 4 }).cpu ?? 0)).toBe(20)
+  expect(nextPc(undefined, { idle: 1, total: 2 }).memory).toBeUndefined()
+})
 
 test('ターミナル:1 つ 2 行で、いまの依頼 1 つの状態・名前・経過と、待ちの数を出す', async () => {
   const list = [

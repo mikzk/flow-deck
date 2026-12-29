@@ -3,10 +3,11 @@
 //   中  流れ(ここだけスクロールする)
 //   下  いま
 import type { Live, Meter, Step, Sub, Terminal } from '../../types'
-import { DANGER, WARN, gradientAt } from './color'
+import { DANGER, WARN, progressBar } from './color'
 import type { Run } from './color'
 import { flowLines, footLines, windowOf } from './flow'
 import type { Line, Target } from './flow'
+import type { Pc } from './pc'
 import { tally, terminalLines } from './terminals'
 import { ago, cells, clip, formatTokens, modelName } from './text'
 
@@ -31,6 +32,8 @@ export type Screen = {
   hint?: string
   /** ターミナルの一覧が取れない時のわけ。 */
   problem?: string
+  /** この PC の忙しさ。 */
+  pc?: Pc
 }
 
 const BLANK: Row = { runs: [] }
@@ -103,6 +106,22 @@ const headerRow = (s: Screen, now: number): Row => {
   }
 }
 
+const PC_BAR = 12
+/** 「PC  CPU 24%  メモリ 86%  ━━」。足りなくなると困るのはメモリなので、色はメモリだけに付ける。 */
+const pcRow = ({ cpu, memory }: Pc): Row | undefined => {
+  if (cpu === undefined && memory === undefined) return undefined
+  const color = memory === undefined ? undefined : toneOf(memory, 84.99, 93)
+  const runs: Run[] = [{ text: 'PC', isDim: true }]
+  if (cpu !== undefined) runs.push({ text: '  ' }, { text: `CPU ${Math.round(cpu)}%`, isDim: true })
+  if (memory !== undefined) {
+    const filled = Math.min(PC_BAR, Math.max(0, Math.floor((memory / 100) * PC_BAR)))
+    const bar: Run[] = color === undefined ? progressBar(filled, PC_BAR) : [{ text: '━'.repeat(filled), color }, { text: '─'.repeat(PC_BAR - filled), isDim: true }]
+    runs.push({ text: '  ' }, { text: `メモリ ${Math.round(memory)}%`, color, isDim: color === undefined }, { text: '  ' }, ...bar.filter(run => run.text !== ''))
+  }
+
+  return { runs }
+}
+
 const rowOf = (line: Line): Row => {
   const gutter = line.gutter ?? 3
 
@@ -170,6 +189,8 @@ export const composeScreen = (
         press: pressOf(line.terminalId),
       })
     }
+    const pc = s.pc === undefined || rows < 24 ? undefined : pcRow(s.pc)
+    if (pc !== undefined) head.push(pc)
     head.push(BLANK)
   }
 
