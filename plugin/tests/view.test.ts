@@ -27,7 +27,7 @@ const EMPTY: Screen = {
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
 
-test('まとめ:ほかのスペースの 2 つ以上は 1 つの行にし、動いているものの名前を出す', async () => {
+test('まとめ:ほかのスペースのものは、いつも 1 つの行にし、動いているものの名前を出す', async () => {
   const team = (name: string, more: Partial<Terminal> = {}) => one(name, { group: 'チーム', paneId: `w2:${name}`, ...more })
   const list = [one('計画'), team('指揮'), team('監査', { state: 'working', since: NOW - 60_000, waiting: 1 }), one('コード'), team('調査', { state: 'working', since: NOW - 90_000, waiting: 1 })]
   const made = groupTerminals(list)
@@ -42,8 +42,12 @@ test('まとめ:ほかのスペースの 2 つ以上は 1 つの行にし、動�
   expect(textOf(terminalLines(groupTerminals([team('指揮', { since: NOW - 600_000 }), team('監査')]), 50, 2, NOW)[1])).toBe('  2 つとも空き|')
   // 開いているものがまとめの中にあれば、その行が開いている行になる。
   expect(groupTerminals(list, '調査')[1]?.id).toBe('調査')
-  // 1 つだけ・まとめの無いものは、そのまま。
-  expect(groupTerminals([team('指揮'), one('計画')]).map(each => each.name)).toEqual(['指揮', '計画'])
+  // 1 つだけになっても、名前と場所は変わらない。動いているのが 1 つなら、していることも出す。
+  const alone = (more: Partial<Terminal>) => groupTerminals([team('指揮', more), one('計画')])
+  expect(alone({}).map(each => each.name)).toEqual(['チーム', '計画'])
+  expect(alone({})[0]?.job).toBe('空き')
+  expect(alone({ state: 'working', job: '再監査' })[0]?.job).toBe('指揮  再監査')
+  expect(alone({ state: 'working' })[0]?.job).toBe('指揮')
 })
 
 test('まとめ:画面では一覧だけをまとめ、あなたの番と次の仕事は元の名前で出す', async () => {

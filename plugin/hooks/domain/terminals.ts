@@ -35,17 +35,18 @@ const merged = (name: string, all: readonly Terminal[], selected: string | undef
     since: waiting?.since ?? (working.length > 0 ? Math.min(...working.map(one => one.since)) : Math.max(...all.map(one => one.since))),
     note: waiting === undefined ? '' : `${waiting.name} ${waiting.note}`,
     paneId: at?.paneId,
-    job: working.length > 0 ? working.map(one => one.name).join('・') : `${all.length} つとも空き`,
+    job: working.length === 1
+      ? [working[0]?.name, working[0]?.job ?? working[0]?.request].filter(Boolean).join('  ')
+      : working.length > 0 ? working.map(one => one.name).join('・') : all.length === 1 ? '空き' : `${all.length} つとも空き`,
     waiting: all.reduce((n, one) => n + (one.waiting ?? 0), 0),
   }
 }
 
-/** ほかのスペースで動いている 2 つ以上を、スペースごとに 1 つにする。 */
+/** ほかのスペースで動いているものを、スペースごとに 1 つにする。1 つだけの時も、行の名前が変わらないようにそろえる。 */
 export const groupTerminals = (list: readonly Terminal[], selected?: string): Terminal[] =>
   list.flatMap((one, i) => {
     if (one.group === undefined) return [one]
     const all = list.filter(other => other.group === one.group)
-    if (all.length === 1) return [one]
 
     return list.findIndex(other => other.group === one.group) === i ? [merged(one.group, all, selected)] : []
   })
