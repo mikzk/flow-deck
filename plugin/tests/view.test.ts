@@ -5,7 +5,7 @@ import type { Terminal } from '../types'
 import { DANGER, WARN, progressBar } from '../hooks/domain/color'
 import { flowLines } from '../hooks/domain/flow'
 import { nextPc } from '../hooks/domain/pc'
-import { tally, terminalLines } from '../hooks/domain/terminals'
+import { groupTerminals, tally, terminalLines } from '../hooks/domain/terminals'
 import { cells, shortName } from '../hooks/domain/text'
 import { composeScreen, limitOf } from '../hooks/domain/view'
 import type { Row, Screen } from '../hooks/domain/view'
@@ -26,6 +26,33 @@ const EMPTY: Screen = {
 }
 const widthOf = (row: Row) =>
   cells(row.lead?.text ?? '') + row.runs.reduce((n, run) => n + cells(run.text), 0) + cells(row.right?.text ?? '')
+
+test('まとめ:ほかのスペースの 2 つ以上は 1 つの行にし、動いているものの名前を出す', async () => {
+  const team = (name: string, more: Partial<Terminal> = {}) => one(name, { group: 'チーム', paneId: `w2:${name}`, ...more })
+  const list = [one('計画'), team('指揮'), team('監査', { state: 'working', since: NOW - 60_000, waiting: 1 }), one('コード'), team('調査', { state: 'working', since: NOW - 90_000, waiting: 1 })]
+  const made = groupTerminals(list)
+  expect(made.map(each => each.name)).toEqual(['計画', 'チーム', 'コード'])
+  // 押すと、はじめに開いたもの(指揮)へ行く。
+  expect([made[1]?.id, made[1]?.paneId, made[1]?.waiting]).toEqual(['指揮', 'w2:指揮', 2])
+  expect(terminalLines(made, 50, 6, NOW).slice(2, 4).map(textOf)).toEqual(['● チーム  ────────────  作業中|1:30', '  監査・調査|待ち 2'])
+  // 待っているものがあれば、そこへ行けるようにし、だれが何を待つかを出す。
+  const asked = groupTerminals([...list, team('コード 7', { state: 'waiting', note: '許可の確認', since: NOW - 5000 })])[1]
+  expect([asked?.id, asked?.state, asked?.note]).toEqual(['コード 7', 'waiting', 'コード 7 許可の確認'])
+  // 全部空いている時。
+  expect(textOf(terminalLines(groupTerminals([team('指揮', { since: NOW - 600_000 }), team('監査')]), 50, 2, NOW)[1])).toBe('  2 つとも空き|')
+  // 開いているものがまとめの中にあれば、その行が開いている行になる。
+  expect(groupTerminals(list, '調査')[1]?.id).toBe('調査')
+  // 1 つだけ・まとめの無いものは、そのまま。
+  expect(groupTerminals([team('指揮'), one('計画')]).map(each => each.name)).toEqual(['指揮', '計画'])
+})
+
+test('まとめ:画面では一覧だけをまとめ、あなたの番と次の仕事は元の名前で出す', async () => {
+  const list = ['指揮', '監査'].map((name, i) => one(name, { group: 'チーム', asks: i === 1 ? ['見本を見る'] : [], queue: [], waiting: 0 }))
+  const shown = composeScreen({ ...EMPTY, terminals: list }, 60, 40, NOW).rows.map(textOf)
+  expect(shown.some(text => text.includes('チーム'))).toBe(true)
+  expect(shown).toContain('◆ 監査  見本を見る|')
+  expect(shown.some(text => text.includes('指揮'))).toBe(false)
+})
 
 test('PC:一覧の下に 1 行だけ出し、メモリの埋まり具合で色を変える', async () => {
   const rowOf = (pc: Screen['pc'], rows = 40, terminals = LIST) =>

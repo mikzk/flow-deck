@@ -73,6 +73,8 @@ export type Terminal = {
   note: string
   /** herdr のペイン。分かる時だけ、そこへ飛べる。 */
   paneId?: string
+  /** herdr の別のスペースにいる時の、そのスペースの名前。同じ名前のものは 1 行にまとめる。 */
+  group?: string
   percent?: number
   /** いまの依頼(手が空いていれば最後の依頼)の文。 */
   request?: string

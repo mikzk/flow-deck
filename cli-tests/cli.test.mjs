@@ -16,7 +16,7 @@ after(() => fs.rmSync(process.env.FLOW_DECK_HOME, { recursive: true, force: true
 const { newLog, feed, noteOf, commandOf } = await import('../plugin/cli/log.ts')
 const { Collector, Feed, bornAt, publicOf } = await import('../plugin/cli/collect.ts')
 const { parseArgs, pickFocus } = await import('../plugin/cli/main.ts')
-const { agentOf, codexPaneOf } = await import('../plugin/cli/herdr.ts')
+const { agentOf, codexPaneOf, withSpaces } = await import('../plugin/cli/herdr.ts')
 const { closedOf, isScreen, secondsOf } = await import('../plugin/cli/screens.ts')
 const { briefKey, briefOf, briefPrompt, parseBrief, refreshBriefs } = await import('../plugin/cli/brief.ts')
 const { claim, load, save } = await import('../plugin/cli/keep.ts')
@@ -340,6 +340,14 @@ test('herdr のペイン:会話の番号が分かればそれで、Codex は題�
   assert.equal(agentOf(undefined, 'codex', 's2', 'x'), undefined)
 })
 
+test('herdr のスペース:自分のいない所のものにだけ、その名前を付ける', () => {
+  const agents = [{ pane_id: 'w1:p1', workspace_id: 'w1' }, { pane_id: 'w2:p1', workspace_id: 'w2' }, { pane_id: 'w3:p1', workspace_id: 'w3' }, { pane_id: 'x' }]
+  const names = { w1: '自分', w2: 'チーム' }
+  assert.deepEqual(withSpaces(agents, names, 'w1:p6').map(one => one.space), [undefined, 'チーム', undefined, undefined])
+  // 自分の場所が分からなければ、まとめない。
+  assert.deepEqual(withSpaces(agents, names, undefined).map(one => one.space), [undefined, undefined, undefined, undefined])
+})
+
 test('集める:herdr が許可待ちと見た Codex は返事待ち。手が空いている時と、herdr の外では変えない', t => {
   const home = makeHome()
   t.after(home.done)
@@ -356,6 +364,9 @@ test('集める:herdr が許可待ちと見た Codex は返事待ち。手が空
   const [one] = collector.list(now)
   assert.deepEqual([one.note, one.since], ['許可か答えを待っています', T0 + 9000])
   assert.equal(publicOf(one).paneId, 'p1')
+  assert.equal('group' in publicOf(one), false)
+  collector.agents = [{ ...at(busy, 'p1', 'working'), space: 'チーム' }]
+  assert.equal(publicOf(collector.list(now)[0]).group, 'チーム')
   collector.agents = [at(busy, 'p1', 'working')]
   assert.equal(states()[0][0], 'working')
 })

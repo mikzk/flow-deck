@@ -248,6 +248,7 @@ export class Collector {
         file: file ?? '',
         startedAt: Number(one.startedAt ?? 0),
         paneId: agentOf(this.agents, 'claude', id, '')?.pane_id,
+        group: agentOf(this.agents, 'claude', id, '')?.space,
       })
     }
 
@@ -362,6 +363,7 @@ export class Collector {
         since: isBlocked ? log.at : log.live?.startedAt ?? log.steps.at(-1)?.at ?? log.at,
         note: isBlocked ? '許可か答えを待っています' : noteOf(log, isIdle),
         paneId: agent?.pane_id,
+        group: agent?.space,
         percent: log.tokens !== undefined && log.window > 0 ? (log.tokens / log.window) * 100 : undefined,
         limits: log.limits,
         file,
@@ -378,6 +380,7 @@ export class Collector {
 export const publicOf = (one: Session): Terminal => ({
   id: one.id, app: one.app, name: one.name, state: one.state, since: one.since, note: one.note,
   ...(one.paneId === undefined ? {} : { paneId: one.paneId }),
+  ...(one.group === undefined ? {} : { group: one.group }),
   ...(one.percent === undefined ? {} : { percent: Math.round(one.percent) }),
   ...(one.limits === undefined ? {} : { limits: one.limits }),
   ...(one.request === undefined ? {} : { request: one.request }),

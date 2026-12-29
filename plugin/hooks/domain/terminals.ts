@@ -20,6 +20,36 @@ export const tally = (list: readonly Terminal[]): string => {
   return parts.join(' · ')
 }
 
+/** まとめた 1 行。中の会話の番号を借りるので、押すとその会話へ行く。 */
+const merged = (name: string, all: readonly Terminal[], selected: string | undefined): Terminal => {
+  const waiting = all.find(one => one.state === 'waiting')
+  const working = all.filter(one => one.state === 'working')
+  const at = all.find(one => one.id === selected) ?? waiting ?? all[0]
+  const state = waiting !== undefined ? 'waiting' : working.length > 0 ? 'working' : 'idle'
+
+  return {
+    id: at?.id ?? '',
+    app: at?.app ?? 'codex',
+    name,
+    state,
+    since: waiting?.since ?? (working.length > 0 ? Math.min(...working.map(one => one.since)) : Math.max(...all.map(one => one.since))),
+    note: waiting === undefined ? '' : `${waiting.name} ${waiting.note}`,
+    paneId: at?.paneId,
+    job: working.length > 0 ? working.map(one => one.name).join('・') : `${all.length} つとも空き`,
+    waiting: all.reduce((n, one) => n + (one.waiting ?? 0), 0),
+  }
+}
+
+/** ほかのスペースで動いている 2 つ以上を、スペースごとに 1 つにする。 */
+export const groupTerminals = (list: readonly Terminal[], selected?: string): Terminal[] =>
+  list.flatMap((one, i) => {
+    if (one.group === undefined) return [one]
+    const all = list.filter(other => other.group === one.group)
+    if (all.length === 1) return [one]
+
+    return list.findIndex(other => other.group === one.group) === i ? [merged(one.group, all, selected)] : []
+  })
+
 const markOf = (one: Terminal, now: number): Run =>
   one.state === 'working'
     ? { text: '●', color: breathe(now) }
